@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VoxelGrid } from './VoxelMesher';
+import { getProceduralPbrPack } from './ProceduralTextures';
 
 export interface DestructibleChunk {
   mesh: THREE.Object3D;
@@ -19,6 +20,13 @@ export interface VillageSceneAssets {
   skyRiftGroup: THREE.Group;
   godRaysGroup: THREE.Group;
   trees: THREE.Object3D[];
+  streamMesh: THREE.Mesh;
+  streamTexture: THREE.CanvasTexture;
+  shimenawaGroup: THREE.Group;
+  toriiFractureWing: THREE.Group;
+  autumnLeaves: THREE.InstancedMesh;
+  leafSeeds: Float32Array;
+  lightningBolts: THREE.Group[];
   totalVoxels: number;
 }
 
@@ -530,6 +538,166 @@ export function buildVillageScene(): VillageSceneAssets {
   }
   root.add(godRaysGroup);
 
+  // 10. Flowing Mountain Stream & Curved Wooden Taiko Drum Bridge (Q7:A)
+  const pbr = typeof document !== 'undefined' ? getProceduralPbrPack() : null;
+  const streamTexture = pbr ? pbr.waterNormal : new THREE.CanvasTexture(document.createElement('canvas'));
+  const streamMat = new THREE.MeshStandardMaterial({
+    map: streamTexture,
+    color: 0x3b8ca3,
+    roughness: 0.14,
+    metalness: 0.42,
+    transparent: true,
+    opacity: 0.86,
+  });
+  const streamMesh = new THREE.Mesh(new THREE.PlaneGeometry(46, 5.2), streamMat);
+  streamMesh.rotation.x = -Math.PI / 2;
+  streamMesh.position.set(0, 0.04, 15.2);
+  streamMesh.receiveShadow = true;
+  root.add(streamMesh);
+
+  // Curved Wooden Taiko Drum Bridge spanning the mountain stream
+  const bridgeG = new VoxelGrid();
+  const bridgeWood = 0x5c3c24;
+  const bridgeRed = 0xa8231a;
+  const bridgeGold = 0xdba948;
+  for (let z = -10; z <= 10; z++) {
+    const archY = Math.round(Math.cos((z / 10) * Math.PI * 0.48) * 3.8);
+    bridgeG.box(-5, archY, z, 5, archY, z, bridgeWood, 'matte', 0.05);
+    // Vermilion bridge railings & bronze finial posts
+    bridgeG.box(-6, archY, z, -6, archY + 3, z, bridgeRed, 'matte', 0.03);
+    bridgeG.box(6, archY, z, 6, archY + 3, z, bridgeRed, 'matte', 0.03);
+    if (z === -10 || z === 0 || z === 10) {
+      bridgeG.box(-6, archY + 4, z, -6, archY + 5, z, bridgeGold, 'metal', 0.02);
+      bridgeG.box(6, archY + 4, z, 6, archY + 5, z, bridgeGold, 'metal', 0.02);
+    }
+  }
+  const builtBridge = bridgeG.buildMeshes(0.32, { pivot: [0, 0, 0] });
+  totalVoxels += builtBridge.voxelCount;
+  builtBridge.group.position.set(0, -0.08, 15.2);
+  root.add(builtBridge.group);
+
+  // 11. Pair of Sculpted Micro-Voxel Komainu Guardian Lion-Dog Statues flanking the Torii Gate!
+  const buildKomainu = (mirror: -1 | 1): { group: THREE.Group; voxels: number } => {
+    const kg = new VoxelGrid();
+    const stone = 0x62676e;
+    const moss = 0x3b5941;
+    const eyeGlow = 0xffc44d;
+    // Mossy stepped stone pedestal
+    kg.box(-4, 0, -5, 4, 4, 5, stone, 'matte', 0.07);
+    kg.box(-4, 4, -5, 4, 4, 5, moss, 'matte', 0.08);
+    // Seated guardian lion body, proud chest, curly mane, curled tail
+    kg.box(-2, 5, -3, 2, 10, 2, stone, 'matte', 0.06);
+    kg.box(-2, 5, 2, -1, 10, 3, stone, 'matte', 0.05); // front legs
+    kg.box(1, 5, 2, 2, 10, 3, stone, 'matte', 0.05);
+    kg.box(-3, 9, -2, 3, 14, 3, stone, 'matte', 0.06); // sculpted lion mane
+    kg.box(-2, 11, 2, 2, 14, 5, stone, 'matte', 0.05); // snout & jaw
+    kg.set(-1, 13, 5, eyeGlow, 'emissive', 0);
+    kg.set(1, 13, 5, eyeGlow, 'emissive', 0);
+    kg.box(-1, 8, -5, 1, 13, -3, stone, 'matte', 0.07); // upright flame tail
+    kg.set(mirror * 2, 15, 2, stone, 'matte', 0.05); // pointed ears
+    kg.set(-mirror * 2, 15, 2, stone, 'matte', 0.05);
+    const built = kg.buildMeshes(0.22, { pivot: [0, 0, 0], emissiveBoost: 1.65 });
+    return { group: built.group, voxels: built.voxelCount };
+  };
+  const komainuL = buildKomainu(-1);
+  totalVoxels += komainuL.voxels;
+  komainuL.group.position.set(-4.6, 0, -11.4);
+  komainuL.group.rotation.y = 0.28;
+  root.add(komainuL.group);
+
+  const komainuR = buildKomainu(1);
+  totalVoxels += komainuR.voxels;
+  komainuR.group.position.set(4.6, 0, -11.4);
+  komainuR.group.rotation.y = -0.28;
+  root.add(komainuR.group);
+
+  // 12. Swaying Sacred Shimenawa Rope & Hanging White Paper Shide under Torii Gate!
+  const shimenawaGroup = new THREE.Group();
+  shimenawaGroup.position.set(0, 6.25, -13.15);
+  const shimG = new VoxelGrid();
+  const straw = 0xc7a35e;
+  const paper = 0xf7f4eb;
+  for (let x = -11; x <= 11; x++) {
+    const sag = Math.round(Math.cos((x / 11) * Math.PI * 0.5) * -2.0);
+    const thick = Math.abs(x) < 6 ? 1 : 0;
+    shimG.box(x, sag - thick, 0, x, sag, 1, straw, 'matte', 0.06);
+  }
+  // 4 zigzag sacred paper shide pendants
+  for (const sx of [-7, -2, 2, 7]) {
+    shimG.set(sx, -2, 1, paper, 'matte', 0.01);
+    shimG.set(sx + 1, -3, 1, paper, 'matte', 0.01);
+    shimG.set(sx, -4, 1, paper, 'matte', 0.01);
+    shimG.set(sx + 1, -5, 1, paper, 'matte', 0.01);
+  }
+  const builtShim = shimG.buildMeshes(0.24, { pivot: [0, 0, 0] });
+  totalVoxels += builtShim.voxelCount;
+  shimenawaGroup.add(builtShim.group);
+  root.add(shimenawaGroup);
+
+  // 13. Progressive Torii Gate Battle-Damage Fracture Wing (breaks loose in Act 4!)
+  const fracG = new VoxelGrid();
+  fracG.box(0, 0, -2, 8, 2, 2, 0xb5241b, 'matte', 0.04);
+  fracG.box(1, 2, -2, 10, 4, 2, 0x1b1718, 'matte', 0.04);
+  fracG.box(0, 0, 2, 3, 2, 2, 0xff4622, 'emissive', 0);
+  const builtFrac = fracG.buildMeshes(0.28, { pivot: [0, 0, 0], emissiveBoost: 1.8 });
+  totalVoxels += builtFrac.voxelCount;
+  const toriiFractureWing = builtFrac.group;
+  toriiFractureWing.position.set(3.2, 7.8, -13.2);
+  toriiFractureWing.visible = false;
+  root.add(toriiFractureWing);
+
+  // 14. Drifting Autumn Maple Leaves (160 instanced crimson & gold leaves!)
+  const leafCount = 160;
+  const leafGeo = new THREE.BoxGeometry(0.18, 0.03, 0.14);
+  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.05 });
+  const autumnLeaves = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
+  autumnLeaves.frustumCulled = false;
+  const leafSeeds = new Float32Array(leafCount * 4);
+  const leafPalette = [new THREE.Color(0xc92c1d), new THREE.Color(0xe36222), new THREE.Color(0xe8a832)];
+  for (let i = 0; i < leafCount; i++) {
+    leafSeeds[i * 4 + 0] = rand() * 44 - 22;
+    leafSeeds[i * 4 + 1] = rand() * 14 + 1;
+    leafSeeds[i * 4 + 2] = rand() * 40 - 20;
+    leafSeeds[i * 4 + 3] = 0.6 + rand() * 0.9;
+    autumnLeaves.setColorAt(i, leafPalette[i % leafPalette.length]!);
+  }
+  if (autumnLeaves.instanceColor) autumnLeaves.instanceColor.needsUpdate = true;
+  root.add(autumnLeaves);
+
+  // 15. 3D Jagged Procedural Storm/Apocalypse Lightning Bolts
+  const lightningBolts: THREE.Group[] = [];
+  const boltCoords: Array<[number, number]> = [
+    [-14, -15],
+    [13, -14],
+    [0, -18],
+  ];
+  const boltMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(1.7, 1.9, 2.4),
+    toneMapped: false,
+  });
+  for (let b = 0; b < boltCoords.length; b++) {
+    const [bx, bz] = boltCoords[b]!;
+    const bg = new THREE.Group();
+    let cx = bx;
+    let cz = bz;
+    for (let seg = 0; seg < 10; seg++) {
+      const ny = 28 - seg * 2.7;
+      const nx = cx + (rand() - 0.5) * 3.4;
+      const nz = cz + (rand() - 0.5) * 2.2;
+      const len = Math.hypot(nx - cx, 2.7, nz - cz);
+      const piece = new THREE.Mesh(new THREE.BoxGeometry(0.22, len, 0.22), boltMat);
+      piece.position.set((cx + nx) * 0.5, ny - 1.35, (cz + nz) * 0.5);
+      piece.lookAt(nx, ny - 2.7, nz);
+      piece.rotateX(Math.PI / 2);
+      bg.add(piece);
+      cx = nx;
+      cz = nz;
+    }
+    bg.visible = false;
+    root.add(bg);
+    lightningBolts.push(bg);
+  }
+
   return {
     root,
     destructibleChunks,
@@ -538,6 +706,13 @@ export function buildVillageScene(): VillageSceneAssets {
     skyRiftGroup,
     godRaysGroup,
     trees,
+    streamMesh,
+    streamTexture,
+    shimenawaGroup,
+    toriiFractureWing,
+    autumnLeaves,
+    leafSeeds,
+    lightningBolts,
     totalVoxels,
   };
 }

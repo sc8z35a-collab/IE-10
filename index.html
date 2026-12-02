@@ -93,6 +93,9 @@
         </div>
       </section>
 
+      <!-- Active Stand-Cam / Bullet-Time minimal live indicator (stays crisp when HUD hides) -->
+      <div id="mode-badge" class="mode-badge hidden" aria-live="polite"></div>
+
       <!-- Auto-Hiding Cinema Player HUD -->
       <header id="hud-top" class="hud-top" aria-label="再生ステータス">
         <div class="hud-top-left">
@@ -108,6 +111,12 @@
       </header>
 
       <footer id="hud-bottom" class="hud-bottom" aria-label="再生コントロール">
+        <!-- Interactive 10-Character Stand-Cam Dock -->
+        <div class="standcam-row" aria-label="スタンド視点切替ドック">
+          <span class="standcam-label">STAND-CAM</span>
+          <div id="standcam-dock" class="standcam-dock" role="group"></div>
+        </div>
+
         <!-- Chapter markers + Seekbar -->
         <div class="seek-wrapper">
           <div id="chapter-ticks" class="chapter-ticks" aria-hidden="true"></div>
@@ -126,6 +135,9 @@
         <div class="hud-controls-row">
           <div class="hud-group">
             <button id="btn-play-pause" class="hud-btn hud-btn-accent" type="button">一時停止</button>
+            <button id="btn-speed" class="hud-btn" type="button" title="手動バレットタイム倍率切替">
+              1.0x
+            </button>
             <div class="chapter-buttons" id="chapter-buttons" role="group" aria-label="幕チャプター移動">
               <button class="hud-chip" data-act="0" type="button">一幕</button>
               <button class="hud-chip" data-act="1" type="button">二幕</button>

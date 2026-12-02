@@ -1,4 +1,4 @@
-import { CHARACTER_CATALOG } from '../voxel/CharacterCatalog';
+import { ALL_CHARACTER_IDS, CHARACTER_CATALOG } from '../voxel/CharacterCatalog';
 import {
   STORY_ACTS,
   STORY_DURATION,
@@ -6,7 +6,10 @@ import {
   getActiveEyeCatch,
   getActiveSubtitle,
 } from '../story/StoryTimeline';
+import type { CharacterId } from '../story/StoryTypes';
 import type { PerfSnapshot, QualityMode } from '../engine/RendererManager';
+import type { DebrisTelemetry } from '../engine/ComputeDebrisSystem';
+import type { CameraMode } from '../animation/CameraDirector';
 
 export interface HudCallbacks {
   onLaunch: (requestFullscreen: boolean) => void;
@@ -15,7 +18,9 @@ export interface HudCallbacks {
   onReplay: () => void;
   onCycleQuality: () => QualityMode;
   onToggleFps: () => 60 | 120;
-  onToggleFreeCam: () => boolean;
+  onCycleSpeed: () => number;
+  onSelectStandCam: (id: CharacterId | null) => { mode: CameraMode; target: CharacterId | null };
+  onToggleFreeCam: () => { mode: CameraMode; target: CharacterId | null };
   onToggleAudio: () => boolean;
   onToggleFullscreen: () => void;
 }
@@ -29,14 +34,16 @@ function formatTimecode(sec: number): string {
 
 /**
  * Manages the full-bleed landscape cinema UI, auto-hiding HUD, 360s seekbar with
- * 5-act markers, character/Stand Eye-Catch cards, Japanese subtitles, speedline
- * overlay, portrait hint, and Android 16-17 fullscreen/orientation lock helpers.
+ * 5-act markers, 10-character Stand-Cam dock, manual Bullet-Time selector,
+ * character/Stand Eye-Catch cards, Japanese subtitles, speedlines, and Android
+ * fullscreen/orientation lock helpers.
  */
 export class CinemaHUD {
   private readonly root: HTMLElement;
   private readonly titleScreen: HTMLElement;
   private readonly endScreen: HTMLElement;
   private readonly speedlines: HTMLElement;
+  private readonly modeBadge: HTMLElement;
   private readonly eyecatchCard: HTMLElement;
   private readonly eyecatchFaction: HTMLElement;
   private readonly eyecatchName: HTMLElement;
@@ -55,6 +62,7 @@ export class CinemaHUD {
   private readonly metaBackend: HTMLElement;
   private readonly seekSlider: HTMLInputElement;
   private readonly btnPlayPause: HTMLButtonElement;
+  private readonly btnSpeed: HTMLButtonElement;
   private readonly btnQuality: HTMLButtonElement;
   private readonly btnFps: HTMLButtonElement;
   private readonly btnLetterbox: HTMLButtonElement;
@@ -62,6 +70,7 @@ export class CinemaHUD {
   private readonly btnSubtitles: HTMLButtonElement;
   private readonly btnAudio: HTMLButtonElement;
   private readonly chapterChips: HTMLButtonElement[];
+  private readonly standCamChips = new Map<CharacterId, HTMLButtonElement>();
   private readonly rotateHint: HTMLElement;
 
   private hudHideTimer: number | null = null;
@@ -71,6 +80,9 @@ export class CinemaHUD {
   private rotateDismissed = false;
   private lastEyeCatchId = '';
   private lastActBannerIdx = -1;
+  private currentTimeScale = 1.0;
+  private currentCamMode: CameraMode = 'cinematic';
+  private currentStandTarget: CharacterId | null = null;
   private wakeLock: { release: () => Promise<void> } | null = null;
 
   constructor(callbacks: HudCallbacks) {
@@ -78,6 +90,7 @@ export class CinemaHUD {
     this.titleScreen = document.getElementById('title-screen')!;
     this.endScreen = document.getElementById('end-screen')!;
     this.speedlines = document.getElementById('speedline-overlay')!;
+    this.modeBadge = document.getElementById('mode-badge')!;
     this.eyecatchCard = document.getElementById('eyecatch-card')!;
     this.eyecatchFaction = document.getElementById('eyecatch-faction')!;
     this.eyecatchName = document.getElementById('eyecatch-name')!;
@@ -96,6 +109,7 @@ export class CinemaHUD {
     this.metaBackend = document.getElementById('meta-backend')!;
     this.seekSlider = document.getElementById('seek-slider') as HTMLInputElement;
     this.btnPlayPause = document.getElementById('btn-play-pause') as HTMLButtonElement;
+    this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
     this.btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
     this.btnFps = document.getElementById('btn-fps') as HTMLButtonElement;
     this.btnLetterbox = document.getElementById('btn-letterbox') as HTMLButtonElement;
@@ -106,6 +120,28 @@ export class CinemaHUD {
     this.chapterChips = Array.from(
       document.querySelectorAll<HTMLButtonElement>('#chapter-buttons .hud-chip'),
     );
+
+    // Populate 10-character Stand-Cam dock chips
+    const dockHost = document.getElementById('standcam-dock');
+    if (dockHost) {
+      for (const id of ALL_CHARACTER_IDS) {
+        const spec = CHARACTER_CATALOG[id];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'standcam-chip';
+        btn.dataset.char = id;
+        btn.textContent = spec.nameJa;
+        btn.title = `${spec.nameJa}『${spec.standNameJa}』のスタンド視点へ切替`;
+        btn.addEventListener('click', () => {
+          const nextTarget = this.currentCamMode === 'standCam' && this.currentStandTarget === id ? null : id;
+          const res = callbacks.onSelectStandCam(nextTarget);
+          this.syncCameraState(res.mode, res.target);
+          this.showHudTemporarily();
+        });
+        dockHost.appendChild(btn);
+        this.standCamChips.set(id, btn);
+      }
+    }
 
     // Populate chapter tick marks on seekbar
     const ticksHost = document.getElementById('chapter-ticks');
@@ -134,14 +170,20 @@ export class CinemaHUD {
     });
     document.getElementById('btn-freecam-end')?.addEventListener('click', () => {
       this.hideEndScreen();
-      const enabled = callbacks.onToggleFreeCam();
-      this.setFreeCamLabel(enabled);
+      const res = callbacks.onToggleFreeCam();
+      this.syncCameraState(res.mode, res.target);
       this.showHudTemporarily();
     });
 
     // HUD playback controls
     this.btnPlayPause.addEventListener('click', () => {
       callbacks.onTogglePlay();
+      this.showHudTemporarily();
+    });
+
+    this.btnSpeed.addEventListener('click', () => {
+      const next = callbacks.onCycleSpeed();
+      this.setTimeScaleLabel(next);
       this.showHudTemporarily();
     });
 
@@ -190,8 +232,8 @@ export class CinemaHUD {
     });
 
     this.btnFreecam.addEventListener('click', () => {
-      const enabled = callbacks.onToggleFreeCam();
-      this.setFreeCamLabel(enabled);
+      const res = callbacks.onToggleFreeCam();
+      this.syncCameraState(res.mode, res.target);
       this.showHudTemporarily();
     });
 
@@ -218,7 +260,6 @@ export class CinemaHUD {
       this.rotateHint.classList.add('hidden');
     });
 
-    // Tap/move on canvas reveals auto-hiding HUD
     const stage = document.getElementById('canvas-stage');
     stage?.addEventListener('pointerdown', () => {
       if (this.titleScreen.classList.contains('hidden')) {
@@ -226,13 +267,13 @@ export class CinemaHUD {
       }
     });
 
-    // Orientation check
     window.addEventListener('resize', () => this.checkOrientationHint());
     this.checkOrientationHint();
   }
 
-  public setBackendLabel(backend: 'WebGPU' | 'WebGL2'): void {
-    this.metaBackend.textContent = `RENDERER: ${backend} · TSL PIPELINE READY`;
+  public setBackendLabel(backend: 'WebGPU' | 'WebGL2', debris: DebrisTelemetry): void {
+    const modeTag = debris.mode === 'WebGPU-Compute' ? `16K COMPUTE` : `${debris.maxCount} INSTANCED`;
+    this.metaBackend.textContent = `RENDERER: ${backend} · GTAO + ${modeTag} · v2 DIRECTOR'S CUT`;
   }
 
   public hideTitleScreen(): void {
@@ -252,9 +293,44 @@ export class CinemaHUD {
     this.btnPlayPause.textContent = playing ? '一時停止' : '再生';
   }
 
-  public setFreeCamLabel(enabled: boolean): void {
-    this.btnFreecam.textContent = enabled ? 'フリーカメラ' : '演出カメラ';
-    this.btnFreecam.classList.toggle('active', enabled);
+  public setTimeScaleLabel(scale: number): void {
+    this.currentTimeScale = scale;
+    this.btnSpeed.textContent = `${scale.toFixed(scale === 0.25 ? 2 : 1)}x`;
+    this.btnSpeed.classList.toggle('active', scale !== 1.0);
+    this.refreshModeBadge();
+  }
+
+  public syncCameraState(mode: CameraMode, target: CharacterId | null): void {
+    this.currentCamMode = mode;
+    this.currentStandTarget = target;
+    this.btnFreecam.textContent =
+      mode === 'free' ? 'フリーカメラ' : mode === 'standCam' ? 'スタンド視点' : '演出カメラ';
+    this.btnFreecam.classList.toggle('active', mode !== 'cinematic');
+
+    for (const [id, btn] of this.standCamChips.entries()) {
+      btn.classList.toggle('active', mode === 'standCam' && target === id);
+    }
+    this.refreshModeBadge();
+  }
+
+  private refreshModeBadge(): void {
+    const parts: string[] = [];
+    if (this.currentCamMode === 'standCam' && this.currentStandTarget) {
+      const spec = CHARACTER_CATALOG[this.currentStandTarget];
+      parts.push(`STAND-CAM: ${spec.nameJa}『${spec.standNameJa}』`);
+    } else if (this.currentCamMode === 'free') {
+      parts.push('FREE-CAM 360°');
+    }
+    if (this.currentTimeScale !== 1.0) {
+      const label = this.currentTimeScale < 1.0 ? 'BULLET-TIME' : 'FAST';
+      parts.push(`${label} ${this.currentTimeScale}x`);
+    }
+    if (parts.length > 0 && this.titleScreen.classList.contains('hidden')) {
+      this.modeBadge.textContent = parts.join('  ·  ');
+      this.modeBadge.classList.remove('hidden');
+    } else {
+      this.modeBadge.classList.add('hidden');
+    }
   }
 
   public showHudTemporarily(): void {
@@ -266,7 +342,7 @@ export class CinemaHUD {
       if (!this.isSeeking) {
         this.root.classList.remove('hud-visible');
       }
-    }, 3400);
+    }, 3800);
   }
 
   public async enterLandscapeFullscreen(): Promise<void> {
@@ -275,7 +351,7 @@ export class CinemaHUD {
         await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
       }
     } catch {
-      // Non-fatal on browsers disallowing fullscreen without gesture
+      // Non-fatal
     }
 
     try {
@@ -286,7 +362,7 @@ export class CinemaHUD {
         await orient.lock('landscape');
       }
     } catch {
-      // Android 17 large-screen/multi-window or desktop may ignore orientation lock
+      // Android 17 multi-window or desktop may ignore orientation lock
     }
 
     try {
@@ -297,7 +373,7 @@ export class CinemaHUD {
         this.wakeLock = await nav.wakeLock.request('screen');
       }
     } catch {
-      // Optional wake lock
+      // Optional
     }
   }
 
@@ -319,25 +395,39 @@ export class CinemaHUD {
     this.rotateHint.classList.toggle('hidden', !isPortrait);
   }
 
-  public update(t: number, speedlineIntensity: number, perf: PerfSnapshot): void {
+  public update(
+    t: number,
+    speedlineIntensity: number,
+    perf: PerfSnapshot,
+    debris: DebrisTelemetry,
+    visibleMap: Record<CharacterId, boolean>,
+  ): void {
     const act = getActiveAct(t);
 
-    // 1. Seekbar & Timecode
     if (!this.isSeeking) {
       this.seekSlider.value = String(t);
     }
     this.hudTimecode.textContent = `${formatTimecode(t)} / 06:00`;
     this.hudActLabel.textContent = act.title;
-    this.hudPerf.textContent = `${perf.backend} · ${perf.fps}FPS · DRS ${Math.round(perf.drsScale * 100)}%`;
+    const gtaoTag = perf.gtaoEnabled ? (perf.thermalThrottled ? 'GTAO-4' : 'GTAO-8') : 'AO-OFF';
+    const debrisTag =
+      debris.mode === 'WebGPU-Compute'
+        ? `GPU ${Math.round(debris.activeCount / 1000)}K`
+        : `DBR ${debris.activeCount}`;
+    this.hudPerf.textContent = `${perf.backend} · ${perf.fps}FPS · DRS ${Math.round(perf.drsScale * 100)}% · ${gtaoTag} · ${debrisTag}`;
 
     this.chapterChips.forEach((chip, idx) => {
       chip.classList.toggle('active', idx === act.index);
     });
 
-    // 2. Speedlines opacity
+    // Update on-stage availability indicator for all 10 Stand-Cam dock chips
+    for (const [id, btn] of this.standCamChips.entries()) {
+      btn.classList.toggle('offstage', !visibleMap[id]);
+    }
+    this.refreshModeBadge();
+
     this.speedlines.style.opacity = String(Math.min(1, Math.max(0, speedlineIntensity)));
 
-    // 3. Act Interstitial Banner (first 4.0 seconds of each Act, after title hidden)
     const actElapsed = t - act.start;
     const showBanner =
       this.titleScreen.classList.contains('hidden') && actElapsed >= 0.25 && actElapsed <= 4.1;
@@ -353,7 +443,6 @@ export class CinemaHUD {
       this.actBanner.classList.remove('visible');
     }
 
-    // 4. Character & Stand Eye-Catch Card
     const eyeCatch = getActiveEyeCatch(t);
     if (eyeCatch && this.titleScreen.classList.contains('hidden')) {
       if (this.lastEyeCatchId !== eyeCatch.characterId) {
@@ -375,7 +464,6 @@ export class CinemaHUD {
       this.eyecatchCard.classList.remove('visible');
     }
 
-    // 5. Cinema Subtitles
     const sub = getActiveSubtitle(t);
     if (sub && this.subtitlesOn && this.titleScreen.classList.contains('hidden')) {
       this.subtitleSpeaker.textContent = sub.speaker;

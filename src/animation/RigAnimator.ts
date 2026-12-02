@@ -203,8 +203,48 @@ export function updateCharacterRig(
   // Reset joint transforms cleanly
   rig.pelvis.position.set(0, basePelvisY, 0);
   rig.pelvis.rotation.set(0, 0, 0);
+  rig.pelvis.scale.set(1, 1, 1);
   rig.torso.rotation.set(0, 0, 0);
   rig.head.rotation.set(0, 0, 0);
+
+  // Acrobatic takeoff / landing squash-and-stretch kinematics (Q6:A)
+  if (state.action === 'leap' || state.action === 'backflip' || state.action === 'wallKick') {
+    const u = state.segProgress;
+    if (u < 0.14 || u > 0.86) {
+      // Crisp squash on launch/impact landing
+      const k = u < 0.14 ? 1 - u / 0.14 : (u - 0.86) / 0.14;
+      rig.pelvis.scale.set(1 + 0.14 * k, 1 - 0.16 * k, 1 + 0.14 * k);
+    } else if (u > 0.3 && u < 0.7) {
+      // Mid-air ballistic stretch
+      rig.pelvis.scale.set(0.94, 1.09, 0.94);
+    }
+  }
+
+  // Dynamic facial expressions (articulated voxel eyebrows)
+  if (rig.leftBrow.visible && rig.rightBrow.visible) {
+    let browAngle = 0.08; // calm determined default
+    let browLift = 0;
+    if (
+      state.action === 'barrageSync' ||
+      state.action === 'ultimateBurst' ||
+      state.action === 'martialCombo' ||
+      state.action === 'standCommand'
+    ) {
+      browAngle = 0.38; // fierce furrowed battle intensity!
+      browLift = -0.025;
+    } else if (state.action === 'stagger' || state.action === 'kneel') {
+      browAngle = -0.26; // shocked / strained arch
+      browLift = 0.03;
+    } else if (state.action === 'jojoPose' || state.action === 'victorySalute') {
+      browAngle = 0.18; // confident heroic gaze
+      browLift = 0.01;
+    }
+    rig.leftBrow.rotation.z = -browAngle;
+    rig.rightBrow.rotation.z = browAngle;
+    const baseBrowY = 6.4 * 0.052 * s;
+    rig.leftBrow.position.y = baseBrowY + browLift;
+    rig.rightBrow.position.y = baseBrowY + browLift;
+  }
   rig.leftShoulder.rotation.set(0, 0, 0.08);
   rig.leftForearm.rotation.set(-0.2, 0, 0);
   rig.rightShoulder.rotation.set(0, 0, -0.08);

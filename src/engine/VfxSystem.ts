@@ -462,15 +462,15 @@ export class VfxSystem {
         // Dramatic obsidian void singularity + crimson/gold shockwave rings + 32 flying voxel rocks!
         // Never blinds the camera; showcases Memen's 4-armed Apocalypse Memento dramatically!
         const voidCore = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(1.1, 1),
+          new THREE.IcosahedronGeometry(0.95, 1),
           new THREE.MeshBasicMaterial({ color: 0x0b0509 }),
         );
-        voidCore.position.y = 3.2;
+        voidCore.position.y = 4.6;
         group.add(voidCore);
 
         const cageMat = glowMat(ev.color, 1.85, 0.8);
         const cage = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(1.35, 1),
+          new THREE.IcosahedronGeometry(1.22, 1),
           new THREE.MeshBasicMaterial({
             color: new THREE.Color(ev.color).multiplyScalar(1.9),
             wireframe: true,
@@ -479,7 +479,7 @@ export class VfxSystem {
             toneMapped: false,
           }),
         );
-        cage.position.y = 3.2;
+        cage.position.y = 4.6;
         group.add(cage);
 
         const waveMat = glowMat(ev.secondaryColor ?? 0xffaa2b, 1.9, 0.85);

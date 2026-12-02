@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getProceduralPbrPack } from './ProceduralTextures';
 
 export type VoxelMaterialKind = 'matte' | 'metal' | 'emissive' | 'translucent';
 
@@ -320,16 +321,24 @@ export class VoxelGrid {
     interface Bucket {
       pos: number[];
       norm: number[];
+      uv: number[];
       col: number[];
       idx: number[];
     }
 
     const buckets: Record<VoxelMaterialKind, Bucket> = {
-      matte: { pos: [], norm: [], col: [], idx: [] },
-      metal: { pos: [], norm: [], col: [], idx: [] },
-      emissive: { pos: [], norm: [], col: [], idx: [] },
-      translucent: { pos: [], norm: [], col: [], idx: [] },
+      matte: { pos: [], norm: [], uv: [], col: [], idx: [] },
+      metal: { pos: [], norm: [], uv: [], col: [], idx: [] },
+      emissive: { pos: [], norm: [], uv: [], col: [], idx: [] },
+      translucent: { pos: [], norm: [], uv: [], col: [], idx: [] },
     };
+
+    const quadUvs: readonly [number, number][] = [
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+    ];
 
     for (const [k, cell] of this.cells.entries()) {
       const coord = this.coords.get(k);
@@ -363,10 +372,11 @@ export class VoxelGrid {
             (vz + cz - pivotZ) * voxelSize,
           );
           bucket.norm.push(dx, dy, dz);
+          const qUv = quadUvs[i]!;
+          bucket.uv.push(qUv[0], qUv[1]);
 
           let shade = 1.0;
           if (!isEmissive) {
-            // Compute outward sign along face u/v tangents for this corner
             const relX = cx - 0.5;
             const relY = cy - 0.5;
             const relZ = cz - 0.5;
@@ -424,6 +434,9 @@ export class VoxelGrid {
     let translucentMaterial: THREE.MeshStandardMaterial | null = null;
     let triangleCount = 0;
 
+    // Only attach CanvasTexture PBR maps in browser DOM environments (keeps headless Node Vitest fast)
+    const pbr = typeof document !== 'undefined' ? getProceduralPbrPack() : null;
+
     const createMesh = (kind: VoxelMaterialKind): void => {
       const b = buckets[kind];
       if (b.idx.length === 0) return;
@@ -431,6 +444,7 @@ export class VoxelGrid {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
       geo.setIndex(b.idx);
       geo.computeBoundingSphere();
@@ -441,14 +455,19 @@ export class VoxelGrid {
       if (kind === 'matte') {
         mat = new THREE.MeshStandardMaterial({
           vertexColors: true,
-          roughness: 0.78,
+          roughness: 0.8,
           metalness: 0.06,
+          bumpMap: pbr?.matteBump ?? null,
+          bumpScale: 0.018,
+          roughnessMap: pbr?.matteRoughness ?? null,
         });
       } else if (kind === 'metal') {
         mat = new THREE.MeshStandardMaterial({
           vertexColors: true,
           roughness: 0.24,
-          metalness: 0.86,
+          metalness: 0.88,
+          bumpMap: pbr?.metalBump ?? null,
+          bumpScale: 0.022,
         });
       } else if (kind === 'emissive') {
         emissiveMaterial = new THREE.MeshBasicMaterial({

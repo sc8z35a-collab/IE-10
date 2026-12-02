@@ -2,22 +2,26 @@
 
 POCO F7（Snapdragon 8s Gen 4 / Adreno 825 / 6.83" 2772×1280 120Hz AMOLED / HyperOS 3 / Android 16〜17以降）以上のスマートフォンでの横画面全画面再生に向けて設計した、**6分間（360秒）・5幕構成の高密度マイクロボクセル・スタンドバトルシネマ**です。
 
-## 主な特徴
+## 主な特徴（v2 Director's Cut）
 
 - **WebGPU 優先＋WebGL2 自動フォールバック（Three.js r187 `WebGPURenderer`）**
   - Adreno 825（Chrome Android）等の WebGPU 対応環境では WebGPU バックエンドで動作し、Android 16 Advanced Protection Mode や非対応ブラウザでは自動的に WebGL2 バックエンドへフォールバックします。
-- **TSL `RenderPipeline` フルシネマティック・ポストプロセス**
-  - ACES Filmic トーンマッピング、選択的 HDR ブルーム（`BloomNode`）、被写界深度（`DepthOfFieldNode`）、超高速連打時のラジアルブラー（`radialBlur`）、衝撃時の色収差（`ChromaticAberrationNode`）、ジョジョ風ドラマチック色相シフト、スクリーン空間衝撃波パルス、シネマビネットを単一 TSL ノードグラフで統合しています。
-- **動的解像度スケーリング（DRS）＆ 60/120FPS 切替**
-  - 6分間連続再生時の発熱（サーマルスロットリング）を抑えるため、フレーム時間 EMA を監視して内部レンダリング解像度とシャドウ解像度を動的調整します（`ULTRA · DRS` / `HIGH · DRS` / `FIXED ULTRA`、ターゲット `60FPS` / `120FPS` 切替可）。
-- **高密度マイクロボクセル造形（隠面除去＋4近傍ベイク AO）**
-  - 全10キャラクター（36〜44マイクロボクセル相当の多関節リグ＋スプリング物理マント/マフラー/ツインテール＋超人残像シェル）と、**全10体の専用フルボクセル実体スタンド**（メメンの4腕巨大スタンド『アポカリプス・メメント』やぎーる乱掘の双腕回転ドリルを含む）を個別実装しています。
-- **動的環境変化＆破壊可能ボクセル地形**
-  - 夕暮れの村奥・古社 → 濃霧と雷雨 → メメン降臨による空の亀裂・地面溶岩亀裂・反重力浮遊ボクセル瓦礫 → 決着後の朝焼け＆ゴッドレイへと6分間でシームレスに遷移します。
-- **完全クライアント完結（外部通信ゼロ）＆リアルタイム合成オーディオ**
-  - 外部 CDN や音声ファイルを一切使用せず、Web Audio API による5幕連動シンセ楽曲 BGM・スタンド発動/連打/破壊 SE とオフライン対応 PWA（`manifest.webmanifest` + `sw.js`）を備えています。
-- **横画面全画面・シネマプレイヤー UI**
-  - ワンタップ横全画面起動（Fullscreen API + Screen Orientation API `landscape` ロック + Wake Lock API + Safe Area インセット対応）、360秒シークバー、5幕チャプター移動、`2.39:1` シネマスコープ帯切替、タッチ／マウス対応**フリーカメラ鑑賞モード（OrbitControls）**を搭載しています。
+- **デュアルパス WebGPU 16,384 破片コンピュート破壊物理（`ComputeDebrisSystem`）**
+  - WebGPU 環境では TSL `compute()` + `instancedArray` により **16,384 個のマイクロボクセル破片**（重力・床反発・衝撃波・メメンの反重力渦巻き・溶岩発光）を GPU 上でリアルタイム計算し単一ドローコール描画します。WebGL2 環境では 1,500 個の最適化 GPU インスタンス破片へ自動切替します。
+- **TSL `RenderPipeline` フルシネマティック・ポストプロセス＋ハーフ解像度 `GTAONode`**
+  - 半解像度スクリーン空間アンビエントオクルージョン（`GTAONode`）、ACES Filmic トーンマッピング、選択的 HDR ブルーム（`BloomNode`）、被写界深度（`DepthOfFieldNode`）、ラジアルブラー（`radialBlur`）、色収差（`ChromaticAberrationNode`）、ジョジョ風ドラマチック色相シフト、衝撃波リップル、シネマビネットを単一 TSL グラフで統合しています。
+- **フレーム時間連動 DRS ＆段階的サーマル縮退（60/120FPS 切替）**
+  - フレーム時間 EMA を監視して内部解像度・シャドウ解像度を動的調整し、DRS が 80% 未満へ下がった場合はコンピュート破片数を 50% へ縮退するとともに、`GTAONode` はシェーダ再コンパイルを避けつつ解像度スケール（0.5→0.35）とブレンド強度を滑らかに調整して 60fps を優先維持します。
+- **プロシージャル微細 PBR 質感＆動的バトルライト 2 灯**
+  - 全ボクセル面 UV にプロシージャル生成のマイクロベベル・バンプ／ラフネスマップを適用し、戦闘激突や必殺ビーム発生位置を追従するリアルタイム動的ポイントライト 2 灯が周囲のキャラと石畳を照らし返します。
+- **動的表情・3D 軌跡リボン・接地クレーター・50ms ヒットストップ**
+  - 全10キャラの動的表情（眉傾斜アニメーション）、跳躍・バク宙時のスクワッシュ＆ストレッチ、拳・スタンド連打の 3D キネティック軌跡リボンメッシュ、地面衝撃クレーター＆砂煙リング、強打瞬間の 50ms ヒットストップ演出を実装しています。
+- **超高密度「村の奥地」ジオラマ＆破壊遷移**
+  - 流れる渓流と反射水面、木造太鼓橋、鳥居前のボクセル狛犬像、風に揺れる注連縄＆御幣、舞う紅葉パーティクル、3D ジグザグ雷撃メッシュ、メメン戦での鳥居半壊・破片浮遊演出を備えています。
+- **マルチビュー「スタンド視点（Stand-Cam）」＆手動バレットタイム（0.25x〜2.0x）**
+  - HUD 下部の全10体スタンド視点ドックから任意の登場キャラをタップすると、そのスタンド背後肩越しカメラへ滑らかに追従（ドラッグで角度微調整可）。さらに `0.25x` / `0.5x` / `1.0x` / `2.0x` の手動バレットタイム切替に連動し、Web Audio API 合成 BGM・SE のピッチとローパスフィルタ・重低音心拍パルスがリアルタイム変調されます。
+- **完全クライアント完結（外部通信ゼロ）＆オフライン PWA（`sw.js` v2）**
+  - 外部 CDN や音声ファイルに依存せず、HTML ナビゲーション Network-First・ハッシュ済みアセット Cache-First の Service Worker v2 により最新版反映とオフライン再生を両立します。
 
 ## 登場人物・スタンド一覧（10体・オリジナルオマージュ設計）
 
@@ -46,13 +50,13 @@ POCO F7（Snapdragon 8s Gen 4 / Adreno 825 / 6.83" 2772×1280 120Hz AMOLED / Hyp
 
 ```text
 src/
-├── engine/      # RendererManager (WebGPU/TSL/DRS), EnvironmentSystem, VfxSystem
-├── voxel/       # VoxelMesher (隠面除去+AO), CharacterCatalog, CharacterBuilder, VillageBuilder
-├── animation/   # RigAnimator (多関節ポーズ/物理揺れ/連打残像), CameraDirector (演出+フリーカメラ)
+├── engine/      # RendererManager (WebGPU/TSL/GTAO/DRS), ComputeDebrisSystem (16K GPU破壊), EnvironmentSystem, VfxSystem, TrailSystem (3D軌跡/クレーター)
+├── voxel/       # VoxelMesher (隠面除去+AO+PBR UV), ProceduralTextures, CharacterCatalog, CharacterBuilder, VillageBuilder (渓流/太鼓橋/狛犬/注連縄)
+├── animation/   # RigAnimator (多関節ポーズ/表情/物理/スクワッシュ), CameraDirector (演出+Stand-Cam+フリーカメラ)
 ├── story/       # StoryTypes, StoryTimeline (360秒全データ・字幕・アイキャッチ・カメラ)
-├── audio/       # SynthAudioEngine (Web Audio API リアルタイム合成 BGM & SE)
-├── ui/          # CinemaHUD (横全画面・Safe Area・シーク・品質/FPS・字幕・アイキャッチ)
-└── tests/       # Vitest 単体テスト (360秒整合・全10体・メッシャー検証)
+├── audio/       # SynthAudioEngine (Web Audio API リアルタイム合成 BGM/SE + バレットタイム変調)
+├── ui/          # CinemaHUD (横全画面・Safe Area・全10体Stand-Camドック・バレットタイム・シーク・品質/FPS)
+└── tests/       # Vitest 単体テスト (360秒整合・全10体・メッシャーUV・WebGPU/WebGL2破壊物理・音声倍率)
 ```
 
 ## ローカル実行・検証コマンド

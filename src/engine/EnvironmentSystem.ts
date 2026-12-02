@@ -23,10 +23,13 @@ export class EnvironmentSystem {
   public readonly rimLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
   public readonly lightningLight: THREE.DirectionalLight;
+  public readonly battleLightA: THREE.PointLight;
+  public readonly battleLightB: THREE.PointLight;
   private readonly fog: THREE.FogExp2;
   private readonly skyMesh: THREE.Mesh;
   private readonly skyCanvas: HTMLCanvasElement;
   private readonly skyTex: THREE.CanvasTexture;
+  private readonly leafDummy = new THREE.Object3D();
   private lastSkyKey = '';
 
   constructor(scene: THREE.Scene) {
@@ -85,6 +88,32 @@ export class EnvironmentSystem {
     this.lightningLight = new THREE.DirectionalLight(0xd8ecff, 0);
     this.lightningLight.position.set(-10, 35, 10);
     scene.add(this.lightningLight);
+
+    // 2 Dynamic Real-Time Battle Point Lights (track Stand clashes, beams, and explosions — Q5:A)
+    this.battleLightA = new THREE.PointLight(0xff5a2c, 0, 22, 1.6);
+    this.battleLightB = new THREE.PointLight(0x32f0ff, 0, 22, 1.6);
+    scene.add(this.battleLightA, this.battleLightB);
+  }
+
+  public setBattleLights(
+    a: { x: number; y: number; z: number; color: number; intensity: number } | null,
+    b: { x: number; y: number; z: number; color: number; intensity: number } | null,
+  ): void {
+    if (a) {
+      this.battleLightA.position.set(a.x, a.y + 2.2, a.z);
+      this.battleLightA.color.setHex(a.color);
+      this.battleLightA.intensity = a.intensity;
+    } else {
+      this.battleLightA.intensity = 0;
+    }
+
+    if (b) {
+      this.battleLightB.position.set(b.x, b.y + 2.2, b.z);
+      this.battleLightB.color.setHex(b.color);
+      this.battleLightB.intensity = b.intensity;
+    } else {
+      this.battleLightB.intensity = 0;
+    }
   }
 
   public setShadowResolution(size: number): void {
@@ -286,6 +315,58 @@ export class EnvironmentSystem {
           c.restRot.y + c.spinAxis.y * t * c.spinSpeed * smooth,
           c.restRot.z + c.spinAxis.z * t * c.spinSpeed * smooth,
         );
+      }
+    }
+
+    // Flowing mountain stream UV ripple scroll
+    this.village.streamTexture.offset.x = (t * 0.14) % 1;
+    this.village.streamTexture.offset.y = Math.sin(t * 0.6) * 0.06;
+
+    // Sacred Shimenawa rope & paper Shide wind sway
+    this.village.shimenawaGroup.rotation.x = Math.sin(t * 3.1) * (0.08 + windStrength * 3.5);
+    this.village.shimenawaGroup.rotation.z = Math.cos(t * 2.3) * (0.03 + windStrength * 1.4);
+
+    // Progressive Torii Gate fracture wing during Memen's Act 4 Cataclysm!
+    if (env.destructionLevel > 0.52) {
+      const fracP = Math.min(1, (env.destructionLevel - 0.52) / 0.35);
+      this.village.toriiFractureWing.visible = true;
+      this.village.toriiFractureWing.position.set(
+        3.2 + fracP * 3.8,
+        7.8 + fracP * 4.5 + Math.sin(t * 2.1) * 0.4 * fracP,
+        -13.2 + fracP * 2.2,
+      );
+      this.village.toriiFractureWing.rotation.set(fracP * 0.45, fracP * 0.9 + t * 0.2, -fracP * 0.65);
+    } else {
+      this.village.toriiFractureWing.visible = false;
+    }
+
+    // Drifting autumn maple leaves swirling through the village valley
+    const leafCount = this.village.autumnLeaves.count;
+    const seeds = this.village.leafSeeds;
+    const leafWind = env.phase === 'apocalypse' ? 4.8 : env.phase === 'storm' ? 3.2 : 1.1;
+    for (let i = 0; i < leafCount; i++) {
+      const sx = seeds[i * 4 + 0]!;
+      const sy = seeds[i * 4 + 1]!;
+      const sz = seeds[i * 4 + 2]!;
+      const spd = seeds[i * 4 + 3]!;
+      const lx = ((sx + t * leafWind * spd + 22) % 44) - 22;
+      const ly = 13.5 - ((t * 1.1 * spd + sy) % 13.2);
+      const lz = sz + Math.sin(t * 1.7 * spd + i) * 2.0;
+      this.leafDummy.position.set(lx, Math.max(0.15, ly), lz);
+      this.leafDummy.rotation.set(t * 3.1 + i, t * 2.4 * spd, Math.sin(t * 4 + i));
+      this.leafDummy.scale.setScalar(0.85 + Math.sin(i) * 0.35);
+      this.leafDummy.updateMatrix();
+      this.village.autumnLeaves.setMatrixAt(i, this.leafDummy.matrix);
+    }
+    this.village.autumnLeaves.instanceMatrix.needsUpdate = true;
+
+    // 3D Jagged Storm/Apocalypse Lightning Bolts
+    for (let i = 0; i < this.village.lightningBolts.length; i++) {
+      const bolt = this.village.lightningBolts[i]!;
+      const boltOn = env.lightningFlash > 0.32 && (Math.floor(t * 7) + i) % 3 === 0;
+      bolt.visible = boltOn;
+      if (boltOn) {
+        bolt.rotation.y = ((Math.floor(t * 11) + i) * 1.3) % (Math.PI * 2);
       }
     }
 
