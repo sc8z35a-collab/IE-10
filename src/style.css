@@ -602,6 +602,87 @@ body {
   color: var(--gold-300);
 }
 
+/* Live Stand-Cam / Bullet-Time Indicator Badge */
+.mode-badge {
+  position: absolute;
+  top: calc(max(12px, var(--safe-top)) + 42px);
+  right: max(16px, var(--safe-right));
+  z-index: 22;
+  padding: 6px 12px;
+  background: rgba(11, 11, 15, 0.82);
+  border-right: 3px solid var(--gold-400);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--gold-300);
+  pointer-events: none;
+}
+
+.mode-badge.hidden {
+  display: none;
+}
+
+/* Interactive 10-Character Stand-Cam Dock */
+.standcam-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.standcam-row::-webkit-scrollbar {
+  display: none;
+}
+
+.standcam-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  color: var(--gold-400);
+  flex-shrink: 0;
+}
+
+.standcam-dock {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.standcam-chip {
+  appearance: none;
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  background: rgba(15, 15, 20, 0.78);
+  color: var(--ivory-300);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.standcam-chip:hover {
+  background: rgba(246, 241, 230, 0.14);
+  color: var(--ivory-100);
+}
+
+.standcam-chip.active {
+  background: var(--crimson-500);
+  border-color: var(--gold-300);
+  color: var(--ivory-100);
+  font-weight: 600;
+}
+
+.standcam-chip.offstage {
+  opacity: 0.34;
+}
+
 /* Portrait Rotate Hint */
 .rotate-hint {
   position: absolute;
@@ -653,12 +734,13 @@ body {
 
   .hud-btn,
   .hud-icon-btn,
-  .hud-chip {
-    padding: 4px 8px;
-    font-size: 10.5px;
+  .hud-chip,
+  .standcam-chip {
+    padding: 3px 7px;
+    font-size: 10px;
   }
 
   .cinema-root.hud-visible .subtitle-region {
-    bottom: calc(max(8px, var(--safe-bottom)) + 68px);
+    bottom: calc(max(8px, var(--safe-bottom)) + 96px);
   }
 }

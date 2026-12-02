@@ -19,6 +19,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { chromaticAberration } from 'three/addons/tsl/display/ChromaticAberrationNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { radialBlur } from 'three/addons/tsl/display/radialBlur.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -46,22 +47,26 @@ export interface PerfSnapshot {
   drsScale: number;
   qualityMode: QualityMode;
   targetFps: 60 | 120;
+  thermalThrottled: boolean;
+  gtaoEnabled: boolean;
 }
 
 /**
  * Manages Three.js r187 WebGPURenderer (WebGPU primary with automatic WebGL2 fallback),
- * TSL RenderPipeline cinematic post-processing (HDR Bloom, DoF, Radial Blur,
- * Chromatic Aberration, JoJo Hue-Shift, Shockwave Pulse, Vignette, ACES Filmic),
- * and Dynamic Resolution Scaling (DRS) for sustained 60/120fps on POCO F7.
+ * TSL RenderPipeline cinematic post-processing (Half-res GTAO, HDR Bloom, DoF,
+ * Radial Blur, Chromatic Aberration, JoJo Hue-Shift, Shockwave Pulse, Vignette, ACES Filmic),
+ * and Dynamic Resolution Scaling (DRS) with adaptive thermal throttling for POCO F7.
  */
 export class RendererManager {
   public readonly renderer: WebGPURenderer;
   public backendName: 'WebGPU' | 'WebGL2' = 'WebGL2';
   private renderPipeline: RenderPipeline | null = null;
   private pmremGenerator: PMREMGenerator | null = null;
+  private aoNode: ReturnType<typeof ao> | null = null;
 
   // Dynamic TSL post-processing uniforms
   private readonly uBloomStrength = uniform(0.32);
+  private readonly uAoBlend = uniform(0.52);
   private readonly uDofFocus = uniform(12.0);
   private readonly uDofFocalLength = uniform(2.4);
   private readonly uDofBokeh = uniform(0.0);
@@ -75,19 +80,26 @@ export class RendererManager {
   private readonly uShockStrength = uniform(0.0);
   private readonly uShockPhase = uniform(0.0);
 
-  // DRS / Performance state
+  // DRS / Performance / Thermal state
   public qualityMode: QualityMode = 'ultra-drs';
   public targetFps: 60 | 120 = 60;
   private drsScale = 1.0;
+  private thermalThrottled = false;
   private emaFrameMs = 16.6;
   private fps = 60;
   private framesSinceDrsCheck = 0;
   private container: HTMLElement;
   private onShadowResChange?: (size: number) => void;
+  private onThermalThrottle?: (throttled: boolean) => void;
 
-  constructor(container: HTMLElement, onShadowResChange?: (size: number) => void) {
+  constructor(
+    container: HTMLElement,
+    onShadowResChange?: (size: number) => void,
+    onThermalThrottle?: (throttled: boolean) => void,
+  ) {
     this.container = container;
     this.onShadowResChange = onShadowResChange;
+    this.onThermalThrottle = onThermalThrottle;
 
     this.renderer = new WebGPURenderer({
       antialias: true,
@@ -97,7 +109,7 @@ export class RendererManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.applyPixelRatio();
 
@@ -115,7 +127,7 @@ export class RendererManager {
       this.pmremGenerator = new PMREMGenerator(this.renderer);
       const envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.58;
+      scene.environmentIntensity = 0.62;
     } catch {
       scene.environmentIntensity = 0.0;
     }
@@ -129,20 +141,34 @@ export class RendererManager {
 
     const scenePass = pass(scene, camera);
     const scenePassColor = asVec4(scenePass.getTextureNode('output'));
+    const scenePassDepth = scenePass.getTextureNode('depth');
     const scenePassViewZ = scenePass.getViewZNode();
 
-    // 1. Depth of Field (subtle cinema bokeh on close-ups)
+    // 1. Half-resolution Screen-Space Ambient Occlusion (GTAONode — Q5:A)
+    // Passing null normalNode reconstructs normals directly from depth (zero extra MRT overhead!)
+    const aoPass = ao(scenePassDepth, null as unknown as Node, camera);
+    aoPass.resolutionScale = 0.5;
+    aoPass.radius.value = 0.55;
+    aoPass.thickness.value = 1.15;
+    aoPass.scale.value = 1.1;
+    aoPass.samples.value = 8;
+    this.aoNode = aoPass;
+
+    const aoFactor = mix(float(1.0), aoPass.getTextureNode().r, this.uAoBlend);
+    const aoColor = vec4(scenePassColor.rgb.mul(aoFactor), scenePassColor.a);
+
+    // 2. Depth of Field (subtle cinema bokeh on close-ups)
     const dofColor = asVec4(
-      dof(scenePassColor, scenePassViewZ, this.uDofFocus, this.uDofFocalLength, this.uDofBokeh),
+      dof(aoColor, scenePassViewZ, this.uDofFocus, this.uDofFocalLength, this.uDofBokeh),
     );
     const dofFactor = clamp(this.uDofBokeh.mul(0.55), float(0.0), float(0.7));
-    const focusedColor = mix(scenePassColor, dofColor, dofFactor);
+    const focusedColor = mix(aoColor, dofColor, dofFactor);
 
-    // 2. Film-calibrated Selective HDR Bloom (crisp neon halos without blowing out faces)
+    // 3. Film-calibrated Selective HDR Bloom (crisp neon halos without blowing out faces)
     const bloomPass = asVec4(bloom(scenePassColor, this.uBloomStrength, 0.42, 1.35));
     const bloomed = focusedColor.add(bloomPass);
 
-    // 3. Super-speed Radial Blur blend
+    // 4. Super-speed Radial Blur blend
     const radColor = asVec4(
       radialBlur(scenePassColor, {
         center: vec2(0.5, 0.5),
@@ -154,16 +180,16 @@ export class RendererManager {
     );
     const afterRadial = mix(bloomed, radColor.add(bloomPass.mul(0.65)), this.uRadialMix);
 
-    // 4. Dynamic Impact Chromatic Aberration
+    // 5. Dynamic Impact Chromatic Aberration
     const caColor = asVec4(
       chromaticAberration(afterRadial, this.uChromatic, vec2(0.5, 0.5), float(1.08)),
     );
     const afterCA = mix(afterRadial, caColor, clamp(this.uChromatic.mul(2.5), float(0.0), float(1.0)));
 
-    // 5. JoJo Palette Hue-Shift + Saturation Boost
+    // 6. JoJo Palette Hue-Shift + Saturation Boost
     const shiftedRgb = saturation(hue(afterCA.rgb, this.uHueShift), this.uSaturation);
 
-    // 6. Screen-space Shockwave Luminance Ripple (subtle expanding energy ring in screen space)
+    // 7. Screen-space Shockwave Luminance Ripple
     const distFromShock = length(screenUV.sub(this.uShockCenter));
     const ringWave = sin(distFromShock.sub(this.uShockPhase).mul(38.0));
     const ringBand = smoothstep(float(0.18), float(0.0), distFromShock.sub(this.uShockPhase).abs());
@@ -172,7 +198,7 @@ export class RendererManager {
       .mul(this.uShockStrength);
     const afterShock = shiftedRgb.add(vec3(1.1, 0.72, 0.35).mul(shockGlow));
 
-    // 7. Cinema Lens Vignette & Impact Hit-Flash
+    // 8. Cinema Lens Vignette & Impact Hit-Flash
     const vigDist = length(screenUV.sub(vec2(0.5, 0.5)));
     const vig = float(1.0).sub(smoothstep(float(0.38), float(0.92), vigDist).mul(this.uVignette));
     const vignetted = afterShock.mul(vig);
@@ -185,15 +211,29 @@ export class RendererManager {
     this.qualityMode = mode;
     if (mode === 'fixed-ultra') {
       this.drsScale = 1.0;
+      this.applyThermalState(false);
       this.onShadowResChange?.(2048);
     } else if (mode === 'ultra-drs') {
       this.drsScale = 1.0;
+      this.applyThermalState(false);
       this.onShadowResChange?.(2048);
     } else {
       this.drsScale = 0.85;
+      this.applyThermalState(false);
       this.onShadowResChange?.(1024);
     }
     this.applyPixelRatio();
+  }
+
+  private applyThermalState(throttled: boolean): void {
+    if (this.thermalThrottled === throttled) return;
+    this.thermalThrottled = throttled;
+    if (this.aoNode) {
+      // Scale AO render resolution & blend smoothly without triggering mid-playback shader recompilation
+      this.aoNode.resolutionScale = throttled ? 0.35 : 0.5;
+    }
+    this.uAoBlend.value = throttled ? 0.28 : 0.52;
+    this.onThermalThrottle?.(throttled);
   }
 
   public setTargetFps(fps: 60 | 120): void {
@@ -252,14 +292,18 @@ export class RendererManager {
     if (this.emaFrameMs > budgetMs * 1.18 && this.drsScale > 0.65) {
       this.drsScale = Math.max(0.65, Number((this.drsScale - 0.08).toFixed(2)));
       this.applyPixelRatio();
-      if (this.drsScale <= 0.75) {
+      if (this.drsScale < 0.8) {
+        this.applyThermalState(true);
         this.onShadowResChange?.(1024);
       }
     } else if (this.emaFrameMs < budgetMs * 0.85 && this.drsScale < 1.0) {
       this.drsScale = Math.min(1.0, Number((this.drsScale + 0.05).toFixed(2)));
       this.applyPixelRatio();
-      if (this.drsScale >= 0.9 && this.qualityMode === 'ultra-drs') {
-        this.onShadowResChange?.(2048);
+      if (this.drsScale >= 0.86) {
+        this.applyThermalState(false);
+        if (this.qualityMode === 'ultra-drs') {
+          this.onShadowResChange?.(2048);
+        }
       }
     }
   }
@@ -279,6 +323,8 @@ export class RendererManager {
       drsScale: this.drsScale,
       qualityMode: this.qualityMode,
       targetFps: this.targetFps,
+      thermalThrottled: this.thermalThrottled,
+      gtaoEnabled: this.aoNode !== null,
     };
   }
 
@@ -291,3 +337,4 @@ export class RendererManager {
     }
   }
 }
+

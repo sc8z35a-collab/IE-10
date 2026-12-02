@@ -1,7 +1,14 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ALL_CHARACTER_IDS, CHARACTER_CATALOG } from '../voxel/CharacterCatalog';
 import { VoxelGrid } from '../voxel/VoxelMesher';
 import { evaluateCharacterTrack } from '../animation/RigAnimator';
+import {
+  ComputeDebrisSystem,
+  WEBGL2_DEBRIS_COUNT,
+  WEBGPU_DEBRIS_COUNT,
+} from '../engine/ComputeDebrisSystem';
+import { SynthAudioEngine } from '../audio/SynthAudioEngine';
 import {
   CAMERA_SHOTS,
   CHARACTER_TRACKS,
@@ -14,7 +21,7 @@ import {
   getActiveAct,
 } from '../story/StoryTimeline';
 
-describe('IE-10 Voxel Stand Story Integrity', () => {
+describe('IE-10 Voxel Stand Story v2 Integrity', () => {
   it('defines exact 360-second (6:00) 5-act timeline covering [0, 360] contiguously', () => {
     expect(STORY_DURATION).toBe(360);
     expect(STORY_ACTS).toHaveLength(5);
@@ -46,11 +53,9 @@ describe('IE-10 Voxel Stand Story Integrity', () => {
       expect(catalogNames).toContain(name);
     }
 
-    // Distinct Stand names for all 10 characters
     const standNames = new Set(ALL_CHARACTER_IDS.map((id) => CHARACTER_CATALOG[id].standNameJa));
     expect(standNames.size).toBe(10);
 
-    // Every character gets an Eye-Catch cue
     const eyeCatchIds = new Set(EYECATCH_CUES.map((c) => c.characterId));
     for (const id of ALL_CHARACTER_IDS) {
       expect(eyeCatchIds.has(id)).toBe(true);
@@ -77,11 +82,9 @@ describe('IE-10 Voxel Stand Story Integrity', () => {
       expect(maxStandDeploy).toBeGreaterThanOrEqual(0.95);
     }
 
-    // Memen is defeated before dawn epilogue
     const memenLate = evaluateCharacterTrack(CHARACTER_TRACKS.memen, 343);
     expect(memenLate.action).toBe('defeated');
 
-    // Protagonists & 3 allies celebrate at dawn finale
     for (const hero of ['assault', 'mention', 'nishimen', 'giiru', 'konikan'] as const) {
       const finale = evaluateCharacterTrack(CHARACTER_TRACKS[hero], 358);
       expect(finale.visible).toBe(true);
@@ -106,12 +109,44 @@ describe('IE-10 Voxel Stand Story Integrity', () => {
     }
   });
 
-  it('culls internal shared faces accurately in VoxelGrid mesher', () => {
+  it('culls internal shared faces accurately and emits per-face UVs in VoxelGrid mesher', () => {
     const g = new VoxelGrid();
-    // Solid 2x2x2 cube = 8 voxels, 24 exterior faces = 48 triangles (not 96!)
+    // Solid 2x2x2 cube = 8 voxels, 24 exterior faces = 48 triangles, 96 vertices with UVs
     g.box(0, 0, 0, 1, 1, 1, 0xd4a24c, 'matte', 0);
     const built = g.buildMeshes(0.1);
     expect(built.voxelCount).toBe(8);
     expect(built.triangleCount).toBe(48);
+    const mesh = built.group.children[0] as THREE.Mesh;
+    const uvAttr = mesh.geometry.getAttribute('uv');
+    const posAttr = mesh.geometry.getAttribute('position');
+    expect(uvAttr).toBeDefined();
+    expect(uvAttr.count).toBe(posAttr.count);
+  });
+
+  it('supports dual-path WebGPU 16K compute & WebGL2 1.5K debris with 50% DRS thermal throttling', () => {
+    const sceneGpu = new THREE.Scene();
+    const gpuDebris = new ComputeDebrisSystem(sceneGpu, 'WebGPU');
+    expect(gpuDebris.mode).toBe('WebGPU-Compute');
+    expect(gpuDebris.getTelemetry().activeCount).toBe(WEBGPU_DEBRIS_COUNT);
+    gpuDebris.setThermalThrottle(true);
+    expect(gpuDebris.getTelemetry().activeCount).toBe(Math.floor(WEBGPU_DEBRIS_COUNT * 0.5));
+
+    const sceneGl = new THREE.Scene();
+    const glDebris = new ComputeDebrisSystem(sceneGl, 'WebGL2');
+    expect(glDebris.mode).toBe('WebGL2-Instanced');
+    expect(glDebris.getTelemetry().activeCount).toBe(WEBGL2_DEBRIS_COUNT);
+    glDebris.setThermalThrottle(true);
+    expect(glDebris.getTelemetry().activeCount).toBe(Math.floor(WEBGL2_DEBRIS_COUNT * 0.5));
+  });
+
+  it('clamps Bullet-Time audio speed scales safely in SynthAudioEngine', () => {
+    const audio = new SynthAudioEngine();
+    expect(audio.getTimeScale()).toBe(1.0);
+    audio.setTimeScale(0.25);
+    expect(audio.getTimeScale()).toBe(0.25);
+    audio.setTimeScale(0.05);
+    expect(audio.getTimeScale()).toBe(0.25);
+    audio.setTimeScale(4.0);
+    expect(audio.getTimeScale()).toBe(2.0);
   });
 });

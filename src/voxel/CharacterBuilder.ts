@@ -21,6 +21,8 @@ export interface StandRig {
   leftForearm: THREE.Group;
   rightShoulder: THREE.Group;
   rightForearm: THREE.Group;
+  leftHandTip: THREE.Object3D;
+  rightHandTip: THREE.Object3D;
   extraLeftShoulder: THREE.Group | null;
   extraRightShoulder: THREE.Group | null;
   halo: THREE.Group | null;
@@ -39,10 +41,14 @@ export interface CharacterRig {
   pelvis: THREE.Group;
   torso: THREE.Group;
   head: THREE.Group;
+  leftBrow: THREE.Object3D;
+  rightBrow: THREE.Object3D;
   leftShoulder: THREE.Group;
   leftForearm: THREE.Group;
   rightShoulder: THREE.Group;
   rightForearm: THREE.Group;
+  leftHandTip: THREE.Object3D;
+  rightHandTip: THREE.Object3D;
   leftHip: THREE.Group;
   leftShin: THREE.Group;
   rightHip: THREE.Group;
@@ -557,6 +563,14 @@ function buildStandRig(spec: CharacterSpec): StandRig {
   auraRing.position.y = 0.05;
   root.add(auraRing);
 
+  const leftHandTip = new THREE.Object3D();
+  leftHandTip.position.set(0, -9 * vox, 0);
+  left.fore.add(leftHandTip);
+
+  const rightHandTip = new THREE.Object3D();
+  rightHandTip.position.set(0, -9 * vox, 0);
+  right.fore.add(rightHandTip);
+
   return {
     root,
     bodyPivot,
@@ -566,6 +580,8 @@ function buildStandRig(spec: CharacterSpec): StandRig {
     leftForearm: left.fore,
     rightShoulder: right.sh,
     rightForearm: right.fore,
+    leftHandTip,
+    rightHandTip,
     extraLeftShoulder,
     extraRightShoulder,
     halo,
@@ -787,6 +803,32 @@ export function buildCharacterRig(spec: CharacterSpec): CharacterRig {
     afterimages.push(ghost);
   }
 
+  // Dynamic expressive voxel eyebrows (animated per combat action in RigAnimator!)
+  const browGeo = new THREE.BoxGeometry(2.6 * vox, 0.75 * vox, 0.7 * vox);
+  const browMat = new THREE.MeshStandardMaterial({
+    color: p.hair,
+    roughness: 0.75,
+    metalness: 0.08,
+  });
+  const leftBrow = new THREE.Mesh(browGeo, browMat);
+  leftBrow.position.set(-2.3 * vox, 6.4 * vox, 4.7 * vox);
+  const rightBrow = new THREE.Mesh(browGeo, browMat);
+  rightBrow.position.set(2.3 * vox, 6.4 * vox, 4.7 * vox);
+  // Hide external eyebrows on fully masked/visored characters (Memen & Descry)
+  if (spec.hairStyle === 'hornedCrown' || spec.hairStyle === 'hoodedVisor') {
+    leftBrow.visible = false;
+    rightBrow.visible = false;
+  }
+  head.add(leftBrow, rightBrow);
+
+  const leftHandTip = new THREE.Object3D();
+  leftHandTip.position.set(0, -6.2 * vox, 0);
+  leftArm.fore.add(leftHandTip);
+
+  const rightHandTip = new THREE.Object3D();
+  rightHandTip.position.set(0, -6.2 * vox, 0);
+  rightArm.fore.add(rightHandTip);
+
   // Dedicated Articulated Voxel Stand!
   const stand = buildStandRig(spec);
   stand.root.visible = false;
@@ -797,10 +839,14 @@ export function buildCharacterRig(spec: CharacterSpec): CharacterRig {
     pelvis,
     torso,
     head,
+    leftBrow,
+    rightBrow,
     leftShoulder: leftArm.sh,
     leftForearm: leftArm.fore,
     rightShoulder: rightArm.sh,
     rightForearm: rightArm.fore,
+    leftHandTip,
+    rightHandTip,
     leftHip: leftLeg.hip,
     leftShin: leftLeg.shin,
     rightHip: rightLeg.hip,
