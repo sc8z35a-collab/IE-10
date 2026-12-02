@@ -13,8 +13,8 @@ android {
     applicationId = "com.ie10.voxel.chronicles"
     minSdk = 33
     targetSdk = 36
-    versionCode = 300
-    versionName = "3.0.0-vulkan"
+    versionCode = 301
+    versionName = "3.0.1-vulkan"
 
     ndk {
       abiFilters += listOf("arm64-v8a")

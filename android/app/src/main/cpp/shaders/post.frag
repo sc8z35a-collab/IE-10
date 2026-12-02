@@ -59,10 +59,15 @@ vec3 applyHueSat(vec3 col, float hueRad, float sat) {
   return max(res, vec3(0.0));
 }
 
+// Maps swapchain UV (portrait identity panel, top-left=(0,0)) -> logical upright landscape UV.
+// Per Khronos VkSurfaceTransformFlagBitsKHR & Android Vulkan Pre-Rotation spec:
+//   mode 1 (ROTATE_90_BIT_KHR,  90 deg CW):  x_swap = -y_log, y_swap =  x_log => u_log = v_swap,       v_log = 1 - u_swap
+//   mode 2 (ROTATE_180_BIT_KHR, 180 deg CW): x_swap = -x_log, y_swap = -y_log => u_log = 1 - u_swap,   v_log = 1 - v_swap
+//   mode 3 (ROTATE_270_BIT_KHR, 270 deg CW): x_swap =  y_log, y_swap = -x_log => u_log = 1 - v_swap,   v_log = u_swap
 vec2 applyPreRotation(vec2 uv, int mode) {
-  if (mode == 1) return vec2(1.0 - uv.y, uv.x);
+  if (mode == 1) return vec2(uv.y, 1.0 - uv.x);
   if (mode == 2) return vec2(1.0 - uv.x, 1.0 - uv.y);
-  if (mode == 3) return vec2(uv.y, 1.0 - uv.x);
+  if (mode == 3) return vec2(1.0 - uv.y, uv.x);
   return uv;
 }
 

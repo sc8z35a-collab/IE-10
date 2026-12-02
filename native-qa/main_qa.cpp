@@ -140,6 +140,67 @@ int main(int argc, char** argv) {
     }
   }
 
+  // Verify Android Vulkan Pre-Rotation UV mapping (modes 1=90CW, 2=180, 3=270CW) against exact Khronos spec!
+  {
+    engine.setCameraMode(ie10::story::CameraMode::Cinematic, -1);
+    renderer.setTargetDrsScale(1.0f);
+    engine.evaluateFrame(assets, 356.0f, 0.0f, static_cast<float>(W) / static_cast<float>(H), W, H, 1.0f, true, frameOut);
+
+    renderer.setHeadlessPreRotateMode(0.0f);
+    std::vector<uint8_t> refImg;
+    uint32_t refW = 0, refH = 0;
+    if (!renderer.renderFrame(frameOut) || !renderer.readbackRgba(refImg, refW, refH)) {
+      std::fprintf(stderr, "[QA FAIL] Pre-rotation reference render failed\n");
+      return 1;
+    }
+
+    auto sampleRef = [&](float u, float v, int c) -> float {
+      const int x = std::clamp(static_cast<int>(u * static_cast<float>(refW)), 0, static_cast<int>(refW) - 1);
+      const int y = std::clamp(static_cast<int>(v * static_cast<float>(refH)), 0, static_cast<int>(refH) - 1);
+      return static_cast<float>(refImg[(static_cast<size_t>(y) * refW + x) * 4u + c]);
+    };
+
+    for (int mode = 1; mode <= 3; ++mode) {
+      renderer.setHeadlessPreRotateMode(static_cast<float>(mode));
+      std::vector<uint8_t> rotImg;
+      uint32_t rotW = 0, rotH = 0;
+      if (!renderer.renderFrame(frameOut) || !renderer.readbackRgba(rotImg, rotW, rotH)) {
+        std::fprintf(stderr, "[QA FAIL] Pre-rotation mode %d render failed\n", mode);
+        return 1;
+      }
+      double maeExpected = 0.0;
+      double maeOpposite = 0.0;
+      size_t samples = 0;
+      for (uint32_t y = 24; y < rotH - 24; y += 16) {
+        const float vy = (static_cast<float>(y) + 0.5f) / static_cast<float>(rotH);
+        for (uint32_t x = 24; x < rotW - 24; x += 16) {
+          const float ux = (static_cast<float>(x) + 0.5f) / static_cast<float>(rotW);
+          float eu = ux, ev = vy;
+          if (mode == 1) { eu = vy; ev = 1.0f - ux; }          // ROTATE_90_BIT_KHR (90 deg CW)
+          else if (mode == 2) { eu = 1.0f - ux; ev = 1.0f - vy; } // ROTATE_180_BIT_KHR
+          else if (mode == 3) { eu = 1.0f - vy; ev = ux; }     // ROTATE_270_BIT_KHR (270 deg CW)
+          const float ou = 1.0f - eu;
+          const float ov = 1.0f - ev;
+          for (int c = 0; c < 3; ++c) {
+            const float px = static_cast<float>(rotImg[(static_cast<size_t>(y) * rotW + x) * 4u + c]);
+            maeExpected += std::abs(px - sampleRef(eu, ev, c));
+            maeOpposite += std::abs(px - sampleRef(ou, ov, c));
+            ++samples;
+          }
+        }
+      }
+      maeExpected /= static_cast<double>(samples);
+      maeOpposite /= static_cast<double>(samples);
+      std::printf("[QA PREROT] mode=%d | maeExpected=%5.2f | mae180Flipped=%5.2f\n", mode, maeExpected, maeOpposite);
+      if (maeExpected > 6.0 || maeExpected >= maeOpposite * 0.35) {
+        std::fprintf(stderr, "[QA FAIL] Pre-rotation mode %d mismatch (maeExpected=%.2f vs mae180Flipped=%.2f)\n",
+                     mode, maeExpected, maeOpposite);
+        return 1;
+      }
+    }
+    renderer.setHeadlessPreRotateMode(0.0f);
+  }
+
   // Test DRS dynamic resolution resize mid-stream with zero validation errors!
   renderer.setTargetDrsScale(0.75f);
   engine.setCameraMode(ie10::story::CameraMode::Cinematic, -1);
