@@ -1,0 +1,53 @@
+#version 460
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(rgba16f, set = 0, binding = 0) uniform writeonly image3D uVxgiOut;
+
+layout(std140, set = 0, binding = 1) uniform VxgiParams {
+  vec4 gridMinSize;         // xyz = world min (-28, 0, -28), w = emitterCount
+  vec4 gridExtent;          // xyz = world extent (56, 24, 56), w = destructionLevel
+  vec4 skyTopBounce;        // rgb = sky bounce, w = time
+  vec4 fissureGlow;         // rgb = molten fissure color, w = fissureIntensity
+  vec4 emitterPosRadius[24];// xyz = pos, w = radius
+  vec4 emitterColInt[24];   // rgb = linear color, w = intensity
+} vx;
+
+void main() {
+  ivec3 gid = ivec3(gl_GlobalInvocationID.xyz);
+  ivec3 dims = imageSize(uVxgiOut);
+  if (any(greaterThanEqual(gid, dims))) return;
+
+  vec3 uvw = (vec3(gid) + 0.5) / vec3(dims);
+  vec3 worldPos = vx.gridMinSize.xyz + uvw * vx.gridExtent.xyz;
+
+  // Base atmospheric height-dependent sky/ground indirect bounce
+  float hFactor = clamp(uvw.y, 0.0, 1.0);
+  vec3 groundBounce = vec3(0.11, 0.09, 0.08) + vx.fissureGlow.rgb * vx.fissureGlow.w * 0.45;
+  vec3 radiance = mix(groundBounce, vx.skyTopBounce.rgb, smoothstep(0.0, 0.85, hFactor)) * 0.34;
+
+  // Courtyard molten fissure upward color bleeding during Act IV Apocalypse
+  if (vx.fissureGlow.w > 0.01) {
+    float rHoriz = length(worldPos.xz);
+    float fissureMask = exp(-rHoriz * 0.11) * exp(-worldPos.y * 0.24);
+    radiance += vx.fissureGlow.rgb * (vx.fissureGlow.w * fissureMask * 2.4);
+  }
+
+  // Inject all active Stand cores, lanterns, VFX bursts, and Sky Rift into 3D voxel space
+  int count = min(24, int(vx.gridMinSize.w + 0.5));
+  for (int i = 0; i < count; ++i) {
+    vec3 delta = worldPos - vx.emitterPosRadius[i].xyz;
+    float radius = max(1.0, vx.emitterPosRadius[i].w);
+    float distSq = dot(delta, delta);
+    float dist = sqrt(distSq);
+    if (dist < radius) {
+      float falloff = 1.0 - dist / radius;
+      float atten = (falloff * falloff) / (1.0 + distSq * 0.18);
+      radiance += vx.emitterColInt[i].rgb * (vx.emitterColInt[i].w * atten);
+    }
+  }
+
+  // Clamp peak indirect bounce to prevent HDR bloom blowouts while preserving vivid Stand color bleeding
+  radiance = min(radiance, vec3(3.2));
+  imageStore(uVxgiOut, gid, vec4(radiance, 1.0));
+}

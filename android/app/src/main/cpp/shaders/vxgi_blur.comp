@@ -1,0 +1,25 @@
+#version 460
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(rgba16f, set = 0, binding = 0) uniform readonly image3D uVxgiIn;
+layout(rgba16f, set = 0, binding = 1) uniform writeonly image3D uVxgiOut;
+
+void main() {
+  ivec3 gid = ivec3(gl_GlobalInvocationID.xyz);
+  ivec3 dims = imageSize(uVxgiOut);
+  if (any(greaterThanEqual(gid, dims))) return;
+
+  ivec3 maxC = dims - ivec3(1);
+  vec3 c0 = imageLoad(uVxgiIn, gid).rgb;
+  vec3 cx0 = imageLoad(uVxgiIn, clamp(gid + ivec3(-1, 0, 0), ivec3(0), maxC)).rgb;
+  vec3 cx1 = imageLoad(uVxgiIn, clamp(gid + ivec3( 1, 0, 0), ivec3(0), maxC)).rgb;
+  vec3 cy0 = imageLoad(uVxgiIn, clamp(gid + ivec3( 0,-1, 0), ivec3(0), maxC)).rgb;
+  vec3 cy1 = imageLoad(uVxgiIn, clamp(gid + ivec3( 0, 1, 0), ivec3(0), maxC)).rgb;
+  vec3 cz0 = imageLoad(uVxgiIn, clamp(gid + ivec3( 0, 0,-1), ivec3(0), maxC)).rgb;
+  vec3 cz1 = imageLoad(uVxgiIn, clamp(gid + ivec3( 0, 0, 1), ivec3(0), maxC)).rgb;
+
+  // Energy-conserving 3D isotropic light propagation kernel for soft multi-voxel bounce
+  vec3 diffused = c0 * 0.40 + (cx0 + cx1 + cy0 + cy1 + cz0 + cz1) * 0.10;
+  imageStore(uVxgiOut, gid, vec4(diffused, 1.0));
+}
