@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0b0e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta
+      name="description"
+      content="6分間の高密度マイクロボクセル・スタンドバトルシネマ「村奥ノ審判 — IE-10」。10体の登場人物と10体のフルボクセルスタンドが村の奥地で激突する、POCO F7（HyperOS 3 / Android 16〜17以降）横全画面対応 WebGPU / WebGL2 作品。"
+    />
+    <title>村奥ノ審判 — VOXEL STAND CHRONICLES: IE-10 (6-Minute Voxel Cinema)</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  </head>
+  <body>
+    <main id="app-root" class="cinema-root" aria-label="村奥ノ審判 6分間ボクセルストーリー">
+      <div id="canvas-stage" class="canvas-stage"></div>
+
+      <!-- Optional 2.39:1 cinemascope letterbox bars -->
+      <div id="letterbox-top" class="letterbox-bar letterbox-top" aria-hidden="true"></div>
+      <div id="letterbox-bottom" class="letterbox-bar letterbox-bottom" aria-hidden="true"></div>
+
+      <!-- Dramatic JoJo-inspired speedlines & impact flash overlay (pointer-events: none) -->
+      <div id="speedline-overlay" class="speedline-overlay" aria-hidden="true"></div>
+
+      <!-- Character & Stand Eye-Catch Intro Card -->
+      <aside id="eyecatch-card" class="eyecatch-card" aria-live="polite">
+        <div class="eyecatch-faction" id="eyecatch-faction"></div>
+        <div class="eyecatch-name" id="eyecatch-name"></div>
+        <div class="eyecatch-divider"></div>
+        <div class="eyecatch-stand-label">STAND</div>
+        <div class="eyecatch-stand-name" id="eyecatch-stand-name"></div>
+        <div class="eyecatch-ability" id="eyecatch-ability"></div>
+      </aside>
+
+      <!-- Act Title Interstitial Banner -->
+      <section id="act-banner" class="act-banner" aria-live="polite">
+        <div class="act-banner-index" id="act-banner-index"></div>
+        <h2 class="act-banner-title" id="act-banner-title"></h2>
+        <p class="act-banner-sub" id="act-banner-sub"></p>
+      </section>
+
+      <!-- Cinema Subtitles -->
+      <section id="subtitle-region" class="subtitle-region" aria-live="polite">
+        <div id="subtitle-speaker" class="subtitle-speaker"></div>
+        <p id="subtitle-text" class="subtitle-text"></p>
+      </section>
+
+      <!-- Title / Launch Screen Overlay -->
+      <section id="title-screen" class="title-screen" aria-label="タイトル画面">
+        <div class="title-content">
+          <p class="title-kicker">VOXEL STAND CINEMA · 06:00 · 10 STANDS</p>
+          <h1 class="title-main">村奥ノ審判</h1>
+          <p class="title-sub">IE-10 — 滅びの奥村と十のスタンド</p>
+          <p class="title-synopsis">
+            村の奥地を覆う異変。ずば抜けた身体能力とスタンドを宿すアソルトとメンションは、
+            最強の破壊者メメンとその四天王（真木瑠偉・聡明・ディスクライ・メル里香）の襲撃に直面する。
+            孤高の守護者・西面、豪傑・ぎーる乱掘、秘術師・こにかんとの共闘の果てに、世界が恐れる破壊の化身メメンを討つ6分間の決戦録。
+          </p>
+          <div class="title-actions">
+            <button id="btn-launch-fullscreen" class="btn-primary" type="button">
+              横全画面で再生開始（06:00）
+            </button>
+            <button id="btn-launch-windowed" class="btn-secondary" type="button">
+              通常画面で再生
+            </button>
+          </div>
+          <div class="title-meta">
+            <span id="meta-backend">RENDERER: INITIALIZING...</span>
+            <span>TARGET: POCO F7 / ANDROID 16–17+ · 60/120FPS DRS</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Finale End Card -->
+      <section id="end-screen" class="end-screen hidden" aria-label="終幕画面">
+        <div class="end-content">
+          <p class="title-kicker">FIN · 06:00</p>
+          <h2 class="end-title">村奥ノ審判 — 完</h2>
+          <p class="end-cast">
+            アソルト · メンション · 西面 · ぎーる乱掘 · こにかん · 真木瑠偉 · 聡明 · ディスクライ · メル里香 · メメン
+          </p>
+          <div class="title-actions">
+            <button id="btn-replay" class="btn-primary" type="button">最初からもう一度再生</button>
+            <button id="btn-freecam-end" class="btn-secondary" type="button">フリーカメラで鑑賞</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Auto-Hiding Cinema Player HUD -->
+      <header id="hud-top" class="hud-top" aria-label="再生ステータス">
+        <div class="hud-top-left">
+          <span id="hud-act-label" class="hud-act-label">第一幕</span>
+          <span id="hud-timecode" class="hud-timecode">00:00 / 06:00</span>
+        </div>
+        <div class="hud-top-right">
+          <span id="hud-perf" class="hud-perf">-- FPS · DRS 100%</span>
+          <button id="btn-fullscreen" class="hud-icon-btn" type="button" title="横全画面切替">
+            全画面
+          </button>
+        </div>
+      </header>
+
+      <footer id="hud-bottom" class="hud-bottom" aria-label="再生コントロール">
+        <!-- Chapter markers + Seekbar -->
+        <div class="seek-wrapper">
+          <div id="chapter-ticks" class="chapter-ticks" aria-hidden="true"></div>
+          <input
+            id="seek-slider"
+            class="seek-slider"
+            type="range"
+            min="0"
+            max="360"
+            step="0.05"
+            value="0"
+            aria-label="再生位置シークバー"
+          />
+        </div>
+
+        <div class="hud-controls-row">
+          <div class="hud-group">
+            <button id="btn-play-pause" class="hud-btn hud-btn-accent" type="button">一時停止</button>
+            <div class="chapter-buttons" id="chapter-buttons" role="group" aria-label="幕チャプター移動">
+              <button class="hud-chip" data-act="0" type="button">一幕</button>
+              <button class="hud-chip" data-act="1" type="button">二幕</button>
+              <button class="hud-chip" data-act="2" type="button">三幕</button>
+              <button class="hud-chip" data-act="3" type="button">四幕</button>
+              <button class="hud-chip" data-act="4" type="button">五幕</button>
+            </div>
+          </div>
+
+          <div class="hud-group">
+            <button id="btn-quality" class="hud-btn" type="button" title="画質・DRSモード切替">
+              ULTRA · DRS
+            </button>
+            <button id="btn-fps" class="hud-btn" type="button" title="ターゲットFPS切替">
+              60FPS
+            </button>
+            <button id="btn-letterbox" class="hud-btn" type="button" title="シネマスコープ帯切替">
+              2.39:1
+            </button>
+            <button id="btn-freecam" class="hud-btn" type="button" title="フリーカメラ鑑賞切替">
+              演出カメラ
+            </button>
+            <button id="btn-subtitles" class="hud-btn" type="button" title="字幕切替">
+              字幕 ON
+            </button>
+            <button id="btn-audio" class="hud-btn" type="button" title="音声切替">
+              音声 ON
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <!-- Portrait Orientation Hint (non-blocking, auto-hides in landscape) -->
+      <div id="rotate-hint" class="rotate-hint hidden" role="status">
+        <span>端末を横向きにするか「全画面」をタップすると最適に表示されます</span>
+        <button id="btn-rotate-dismiss" class="hud-chip" type="button">閉じる</button>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
