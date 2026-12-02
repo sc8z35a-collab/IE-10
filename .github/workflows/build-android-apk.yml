@@ -1,0 +1,100 @@
+name: Build & Verify Native Vulkan 1.3 Android APK
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vulkan_qa_and_apk:
+    name: Vulkan 1.3 Lavapipe QA & arm64-v8a APK Build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify C++ Story Data Export matches StoryTimeline.ts
+        run: node scripts/export_story_cpp.ts
+
+      - name: Install Vulkan 1.3 SDK, Mesa Lavapipe & Validation Layers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-tools vulkan-validationlayers ninja-build cmake
+
+      - name: Run Native Vulkan 1.3 Headless Lavapipe QA (Zero Validation Errors)
+        run: python3 scripts/run_native_qa.py
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK API 36, Build-Tools 36.0.0, NDK r28 & CMake 3.31.6
+        run: |
+          SDKM="$(command -v sdkmanager || echo "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "${SDKM}" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.31.6"
+
+      - name: Generate Ephemeral Release Signing Keystore & Build Signed arm64-v8a APK
+        env:
+          IE10_KEYSTORE_PATH: /tmp/ie10-release.jks
+          IE10_KEYSTORE_PASS: ie10vulkan2026
+          IE10_KEY_ALIAS: ie10vulkan
+          IE10_KEY_PASS: ie10vulkan2026
+        run: |
+          keytool -genkeypair -v \
+            -keystore "${IE10_KEYSTORE_PATH}" \
+            -storepass "${IE10_KEYSTORE_PASS}" \
+            -keypass "${IE10_KEY_PASS}" \
+            -alias "${IE10_KEY_ALIAS}" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=IE-10 Voxel Chronicles, OU=NativeVulkan, O=IE-10, C=JP"
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify 16 KB Page-Size Alignment (Android 15/16/17+) & APK Signature
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          ls -lh "${APK}"
+          "${ANDROID_HOME}/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "${APK}" | tail -n 15
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose "${APK}"
+          mkdir -p /tmp/apk_check
+          unzip -o -q "${APK}" "lib/arm64-v8a/libie10_vulkan.so" -d /tmp/apk_check
+          "${ANDROID_HOME}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -l /tmp/apk_check/lib/arm64-v8a/libie10_vulkan.so | grep -E "LOAD|Align"
+          cp "${APK}" IE-10-VoxelStandChronicles-v3.0.0-arm64-v8a.apk
+
+      - name: Upload Vulkan QA Renders & Signed arm64-v8a APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ie10-vulkan-apk-and-qa
+          path: |
+            IE-10-VoxelStandChronicles-v3.0.0-arm64-v8a.apk
+            test-artifacts/native-vulkan/*.png
+
+      - name: Publish Signed arm64-v8a APK to GitHub Releases (main branch)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v3.0.0-vulkan-apk"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" IE-10-VoxelStandChronicles-v3.0.0-arm64-v8a.apk --clobber
+          else
+            gh release create "${TAG}" IE-10-VoxelStandChronicles-v3.0.0-arm64-v8a.apk \
+              --title "IE-10 Voxel Stand Chronicles v3.0.0 (Native Vulkan 1.3 arm64-v8a APK)" \
+              --notes "Native C++20 / Android NDK r28 / Vulkan 1.3 arm64-v8a APK optimized for POCO F7 (Adreno 825, HyperOS 3, Android 16-17+)."
+          fi

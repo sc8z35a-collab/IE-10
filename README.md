@@ -2,26 +2,33 @@
 
 POCO F7（Snapdragon 8s Gen 4 / Adreno 825 / 6.83" 2772×1280 120Hz AMOLED / HyperOS 3 / Android 16〜17以降）以上のスマートフォンでの横画面全画面再生に向けて設計した、**6分間（360秒）・5幕構成の高密度マイクロボクセル・スタンドバトルシネマ**です。
 
-## 主な特徴（v2 Director's Cut）
+## v3.0.0 ネイティブ Android APK 版（C++20 / Android NDK r28 / Vulkan 1.3 直叩き）
 
-- **WebGPU 優先＋WebGL2 自動フォールバック（Three.js r187 `WebGPURenderer`）**
-  - Adreno 825（Chrome Android）等の WebGPU 対応環境では WebGPU バックエンドで動作し、Android 16 Advanced Protection Mode や非対応ブラウザでは自動的に WebGL2 バックエンドへフォールバックします。
-- **デュアルパス WebGPU 16,384 破片コンピュート破壊物理（`ComputeDebrisSystem`）**
-  - WebGPU 環境では TSL `compute()` + `instancedArray` により **16,384 個のマイクロボクセル破片**（重力・床反発・衝撃波・メメンの反重力渦巻き・溶岩発光）を GPU 上でリアルタイム計算し単一ドローコール描画します。WebGL2 環境では 1,500 個の最適化 GPU インスタンス破片へ自動切替します。
-- **TSL `RenderPipeline` フルシネマティック・ポストプロセス＋ハーフ解像度 `GTAONode`**
-  - 半解像度スクリーン空間アンビエントオクルージョン（`GTAONode`）、ACES Filmic トーンマッピング、選択的 HDR ブルーム（`BloomNode`）、被写界深度（`DepthOfFieldNode`）、ラジアルブラー（`radialBlur`）、色収差（`ChromaticAberrationNode`）、ジョジョ風ドラマチック色相シフト、衝撃波リップル、シネマビネットを単一 TSL グラフで統合しています。
-- **フレーム時間連動 DRS ＆段階的サーマル縮退（60/120FPS 切替）**
-  - フレーム時間 EMA を監視して内部解像度・シャドウ解像度を動的調整し、DRS が 80% 未満へ下がった場合はコンピュート破片数を 50% へ縮退するとともに、`GTAONode` はシェーダ再コンパイルを避けつつ解像度スケール（0.5→0.35）とブレンド強度を滑らかに調整して 60fps を優先維持します。
-- **プロシージャル微細 PBR 質感＆動的バトルライト 2 灯**
-  - 全ボクセル面 UV にプロシージャル生成のマイクロベベル・バンプ／ラフネスマップを適用し、戦闘激突や必殺ビーム発生位置を追従するリアルタイム動的ポイントライト 2 灯が周囲のキャラと石畳を照らし返します。
-- **動的表情・3D 軌跡リボン・接地クレーター・50ms ヒットストップ**
-  - 全10キャラの動的表情（眉傾斜アニメーション）、跳躍・バク宙時のスクワッシュ＆ストレッチ、拳・スタンド連打の 3D キネティック軌跡リボンメッシュ、地面衝撃クレーター＆砂煙リング、強打瞬間の 50ms ヒットストップ演出を実装しています。
-- **超高密度「村の奥地」ジオラマ＆破壊遷移**
-  - 流れる渓流と反射水面、木造太鼓橋、鳥居前のボクセル狛犬像、風に揺れる注連縄＆御幣、舞う紅葉パーティクル、3D ジグザグ雷撃メッシュ、メメン戦での鳥居半壊・破片浮遊演出を備えています。
-- **マルチビュー「スタンド視点（Stand-Cam）」＆手動バレットタイム（0.25x〜2.0x）**
-  - HUD 下部の全10体スタンド視点ドックから任意の登場キャラをタップすると、そのスタンド背後肩越しカメラへ滑らかに追従（ドラッグで角度微調整可）。さらに `0.25x` / `0.5x` / `1.0x` / `2.0x` の手動バレットタイム切替に連動し、Web Audio API 合成 BGM・SE のピッチとローパスフィルタ・重低音心拍パルスがリアルタイム変調されます。
-- **完全クライアント完結（外部通信ゼロ）＆オフライン PWA（`sw.js` v2）**
-  - 外部 CDN や音声ファイルに依存せず、HTML ナビゲーション Network-First・ハッシュ済みアセット Cache-First の Service Worker v2 により最新版反映とオフライン再生を両立します。
+ブラウザ制約（サンドボックス・Brave Shields・URLバー・Android 16 高度な保護機能での WebGPU 無効化・JS GC）を完全に外し、Adreno 825 のハードウェア性能を直接引き出す **ネイティブ `arm64-v8a` Vulkan 1.3 APK** を構築しました。
+
+### 主な技術仕様（Native Vulkan 1.3 Edition）
+- **163,958 マイクロボクセル＆全10体＋10スタンド完全再現**
+  - 6方向隠面除去＋4近傍コーナーAO＋空間マイクロジッターを備えた C++20 ボクセルメッシャーにより、鳥居・古社・渓流・木造太鼓橋・狛犬・注連縄・民家・杉林・浮遊岩盤、および全10キャラクター＋全10スタンド（メメンの四腕スタンド『アポカリプス・メメント』含む）＋3D カタカナ擬音（`ゴゴゴ`/`ドドド`/`オラァ`等）を立体構築。
+- **GPU Compute 3D 空間ライティング（簡易 VXGI：32×16×32 RGBA16F 3D Volume）**
+  - `vxgi_inject.comp` + `vxgi_blur.comp` により、最大24灯のスタンド発光・石灯籠・VFXビーム・溶岩亀裂・空の裂け目の色を 3D ラジアンス格子へリアルタイム注入・空間拡散し、周辺ボクセルへ色滲み（間接反射）を適用。
+- **GPU Compute 65,536 ボクセル破壊パーティクル（`debris_sim.comp`）**
+  - 65,536 個の破壊片・火の粉・紅葉を永続 SSBO 上で並列物理演算（反重力渦巻き・衝撃波インパルス・床反発・カメラ近接レンズガード・夜明け収束）し、単一インスタンスドローコールで描画。
+- **6パス Vulkan 1.3 シネマティック・レンダリングパイプライン＋Android Pre-Rotation**
+  - 2048×2048 9タップ回転ポアソン PCF ソフトシャドウ → HDR Cook-Torrance GGX PBR＋3D VXGI → 半解像度選択的 HDR ブルーム＋深度ベース8方向 SSAO → ACES Filmic トーンマップ・被写界深度・衝撃波リップル・色収差・ラジアルブラー・ジョジョ風カラーグレーディング・集中線。
+  - Qualcomm/Android 公式推奨の **Vulkan Swapchain Pre-Rotation** に対応し、縦ネイティブパネル（POCO F7）上の SurfaceFlinger 回転合成負荷を排除。
+- **フレーム時間連動 DRS ＆サーマル縮退＋ネイティブ 120Hz 横全画面**
+  - `preferredRefreshRate = 120f`・`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`・`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` でノッチ端まで完全没入横全画面表示。GPU フレーム時間に応じて DRS（70%〜100%）と破壊片比率を自動制御。
+- **ハードウェア 60fps 映像＋48kHz ステレオ音声 MP4 録画（`DirectorVideoRecorder`）**
+  - Vulkan ポストパス出力を `MediaCodec` H.264 入力 Surface へ GPU 直送し、`AAudio` 低遅延合成と同一の 48kHz ステレオ BGM/SE PCM を AAC-LC（192kbps）へ同時エンコードして `Movies/IE-10/` へ MP4 保存。
+- **Android 15/16/17+ 必須 16 KB ページサイズ ELF アライメント準拠**
+  - NDK r28 (`28.2.13676358`) + `-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON` + `-Wl,-z,max-page-size=16384` + `useLegacyPackaging = false` により、`zipalign -c -P 16 -v 4` および `LOAD Align 0x4000` を検証済み。
+
+### POCO F7 実機へのインストール手順
+1. GitHub リポジトリの **Releases**（`v3.0.0-vulkan-apk`）または Actions アーティファクトから `IE-10-VoxelStandChronicles-v3.0.0-arm64-v8a.apk` をダウンロードします。
+2. ファイルマネージャーから APK をタップし、HyperOS 3 の「提供元不明のアプリのインストール」を許可してインストールします。
+3. アプリアイコン **IE-10 Voxel Chronicles** を起動すると自動で横画面フルスクリーンになり、タイトル画面から「物語を再生（6分間・横全画面）」をタップして再生できます。
+
+---
 
 ## 登場人物・スタンド一覧（10体・オリジナルオマージュ設計）
 
@@ -49,28 +56,36 @@ POCO F7（Snapdragon 8s Gen 4 / Adreno 825 / 6.83" 2772×1280 120Hz AMOLED / Hyp
 ## ディレクトリ構成
 
 ```text
-src/
-├── engine/      # RendererManager (WebGPU/TSL/GTAO/DRS), ComputeDebrisSystem (16K GPU破壊), EnvironmentSystem, VfxSystem, TrailSystem (3D軌跡/クレーター)
-├── voxel/       # VoxelMesher (隠面除去+AO+PBR UV), ProceduralTextures, CharacterCatalog, CharacterBuilder, VillageBuilder (渓流/太鼓橋/狛犬/注連縄)
-├── animation/   # RigAnimator (多関節ポーズ/表情/物理/スクワッシュ), CameraDirector (演出+Stand-Cam+フリーカメラ)
-├── story/       # StoryTypes, StoryTimeline (360秒全データ・字幕・アイキャッチ・カメラ)
-├── audio/       # SynthAudioEngine (Web Audio API リアルタイム合成 BGM/SE + バレットタイム変調)
-├── ui/          # CinemaHUD (横全画面・Safe Area・全10体Stand-Camドック・バレットタイム・シーク・品質/FPS)
-└── tests/       # Vitest 単体テスト (360秒整合・全10体・メッシャーUV・WebGPU/WebGL2破壊物理・音声倍率)
+android/                          # Native Vulkan 1.3 Android APK プロジェクト (API 36 / NDK r28 / arm64-v8a)
+├── app/src/main/cpp/
+│   ├── core/Math3D.hpp           # Vulkan Clip [0,1] 行列・Three.js互換Euler・Linear色空間
+│   ├── voxel/                    # VoxelGrid (隠面除去+AO), VoxelSceneBuilder (163,958ボクセル)
+│   ├── story/                    # StoryDataGenerated.hpp (TS自動生成), StoryEngine (17ポーズ+12スタンド+カメラ)
+│   ├── audio/                    # NativeSynthAudio (48kHzステレオAAudio＋バレットタイムLPF＋録画PCMリング)
+│   ├── shaders/                  # 15本のGLSL 4.60 Vulkan 1.3シェーダ＋事前コンパイル済SPIR-Vヘッダ
+│   ├── vulkan/VulkanRenderer.*   # 6パスVulkan 1.3 (VXGI/65k Debris/PCF Shadow/PBR/SSAO+Bloom/Pre-Rotation/MediaCodec)
+│   └── android_bridge.cpp        # JNIブリッジ・DRS/サーマル制御・独立レンダースレッド
+└── app/src/main/java/com/ie10/voxel/
+    ├── MainActivity.kt           # 120Hz完全没入横全画面・日本語字幕/アイキャッチ・Stand-Camドック・タッチ操作
+    ├── DirectorVideoRecorder.kt  # ハードウェア60fps H.264 + AAC MP4録画 (MediaCodec + MediaMuxer + MediaStore)
+    ├── StoryMeta.kt              # assets/story_meta.json ローダ
+    └── NativeEngine.kt           # JNI定義
+native-qa/                        # Linux Mesa Lavapipe + VK_LAYER_KHRONOS_validation ヘッドレス描画検証ハーネス
+scripts/                          # export_story_cpp.ts, compile_shaders.py, run_native_qa.py, verify_visual.py
+src/                              # v1/v2 Three.js WebGPU ソースコード（ストーリー定義のSingle Source of Truth）
 ```
 
-## ローカル実行・検証コマンド
+## ローカルビルド・検証コマンド
 
 ```bash
-npm ci
-npm run dev           # 開発サーバー起動 (ローカルネットワーク経由でスマホからも接続可能)
-npm run typecheck     # TypeScript strict 型チェック
-npm test              # Vitest 単体テスト実行
-npm run build         # プロダクションビルド (dist/)
-npm run preview       # dist/ ローカルプレビュー
-npm run verify:visual # Playwright + Chrome による POCO F7 横比率全幕レンダリング検証
+# 1. ストーリータイムラインの C++/JSON 同期＆全15 Vulkan 1.3 SPIR-V シェーダコンパイル＋Lavapipe 検証QA
+node scripts/export_story_cpp.ts
+python3 scripts/run_native_qa.py
+
+# 2. Android arm64-v8a リリース APK ビルド
+cd android && ./gradlew assembleRelease --no-daemon
+
+# 3. 16 KB ページサイズアライメント＆署名検証
+zipalign -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk
+apksigner verify --verbose app/build/outputs/apk/release/app-release.apk
 ```
-
-## GitHub Pages 自動デプロイ（POCO F7 実機での即時再生）
-
-`.github/workflows/deploy.yml` を同梱しています。リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** に設定すると、`main` マージごとに自動ビルド・公開され、POCO F7 の Chrome から URL にアクセスし「横全画面で再生開始（06:00）」をタップするだけで再生できます（ホーム画面に追加すると PWA フルスクリーンアプリとして起動できます）。

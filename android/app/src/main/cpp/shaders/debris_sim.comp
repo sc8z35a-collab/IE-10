@@ -1,0 +1,177 @@
+#version 460
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+struct DebrisParticle {
+  vec4 posScale;  // xyz = position, w = scale
+  vec4 velLife;   // xyz = velocity, w = phase/seed
+  vec4 colorGlow; // rgb = linear color, w = emissive glow
+  vec4 rotSpin;   // xyz = euler angles, w = spin speed
+};
+
+layout(std430, set = 0, binding = 0) buffer DebrisBuffer {
+  DebrisParticle particles[];
+};
+
+layout(push_constant) uniform DebrisPush {
+  vec4 timeParams;   // x = dt, y = time, z = destructionLevel, w = skyRiftIntensity
+  vec4 burstPosStr;  // xyz = active burst origin, w = burstStrength
+  vec4 burstColor;   // rgb = active burst linear color, w = resetFlag
+  uint particleCount;
+  float dawnSettle;  // 0..1 smooth fade-out at dawn finale
+  float activeRatio; // 0.3..1.0 DRS thermal scaling
+  float pad0;
+} pc;
+
+uint pcg(uint v) {
+  uint state = v * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+float rand01(inout uint seed) {
+  seed = pcg(seed);
+  return float(seed) * (1.0 / 4294967295.0);
+}
+
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  if (idx >= pc.particleCount) return;
+
+  DebrisParticle p = particles[idx];
+  bool isEmber = (idx % 4u) == 0u;
+  bool isLeaf = (idx % 29u) == 0u;
+
+  if (pc.burstColor.w > 0.5 || p.velLife.w <= 0.0) {
+    uint seed = idx * 1664525u + 1013904223u;
+    float ang = rand01(seed) * 6.2831853;
+    // Keep inner combat arena unobstructed; sculpt dramatic ring vortex + ground dust!
+    float rad = isLeaf ? (4.0 + sqrt(rand01(seed)) * 22.0) : (6.8 + sqrt(rand01(seed)) * 22.5);
+    float h = isLeaf ? (1.2 + rand01(seed) * 14.0)
+            : isEmber ? (0.3 + rand01(seed) * 15.0)
+                      : (0.06 + pow(rand01(seed), 2.2) * 11.0);
+
+    p.posScale.xyz = vec3(cos(ang) * rad, h, sin(ang) * rad);
+    p.posScale.w = isEmber ? (0.018 + rand01(seed) * 0.026)
+                 : isLeaf  ? (0.062 + rand01(seed) * 0.042)
+                           : (0.028 + rand01(seed) * 0.046);
+
+    p.velLife.xyz = vec3(
+      (rand01(seed) - 0.5) * 1.1,
+      isEmber ? (0.6 + rand01(seed) * 1.4) : (rand01(seed) - 0.25) * 0.6,
+      (rand01(seed) - 0.5) * 1.1
+    );
+    p.velLife.w = 0.25 + rand01(seed) * 0.75;
+
+    if (isEmber) {
+      p.colorGlow = vec4(1.0, 0.38 + rand01(seed) * 0.34, 0.08, 2.2);
+    } else if (isLeaf) {
+      float pick = rand01(seed);
+      vec3 leafCol = pick < 0.35 ? vec3(0.62, 0.06, 0.03)
+                   : pick < 0.70 ? vec3(0.78, 0.18, 0.04)
+                                 : vec3(0.86, 0.45, 0.06);
+      p.colorGlow = vec4(leafCol, 0.0);
+    } else {
+      float shade = 0.09 + rand01(seed) * 0.13;
+      p.colorGlow = vec4(shade, shade * 1.02, shade * 1.08, 0.0);
+    }
+
+    p.rotSpin = vec4(
+      rand01(seed) * 6.2831853,
+      rand01(seed) * 6.2831853,
+      rand01(seed) * 6.2831853,
+      (rand01(seed) - 0.5) * 3.4
+    );
+    particles[idx] = p;
+    if (pc.burstColor.w > 0.5) return;
+  }
+
+  float dt = clamp(pc.timeParams.x, 0.0, 0.05);
+  float t = pc.timeParams.y;
+  float destr = pc.timeParams.z;
+  float rift = pc.timeParams.w;
+
+  // Carefully balanced visual density so all 10 characters & Stands stay crisp and readable!
+  float normIdx = float(idx) / float(pc.particleCount);
+  float baseActive = isLeaf ? 0.12 : (0.045 + destr * 0.38);
+  float dawnFactor = isLeaf ? (1.0 - pc.dawnSettle * 0.15) : (1.0 - pc.dawnSettle);
+  float visibilityCutoff = min(pc.activeRatio, baseActive) * dawnFactor;
+
+  if (normIdx > visibilityCutoff) {
+    p.posScale.y = -40.0;
+    particles[idx] = p;
+    return;
+  }
+
+  if (p.posScale.y < -10.0) {
+    uint seed = idx * 747796405u + uint(t * 60.0);
+    float ang = rand01(seed) * 6.2831853;
+    float rad = 7.0 + sqrt(rand01(seed)) * 21.0;
+    p.posScale.xyz = vec3(cos(ang) * rad, isLeaf ? (6.0 + rand01(seed) * 9.0) : (0.12 + rand01(seed) * 2.5), sin(ang) * rad);
+    p.velLife.xyz = vec3(0.0, 0.35, 0.0);
+  }
+
+  vec3 pos = p.posScale.xyz;
+  vec3 vel = p.velLife.xyz;
+
+  if (isLeaf) {
+    vel.x = mix(vel.x, 1.35 + sin(t * 0.8 + p.velLife.w * 6.0) * 0.9, dt * 2.0);
+    vel.z = mix(vel.z, 0.55 + cos(t * 0.7 + p.velLife.w * 5.0) * 0.8, dt * 2.0);
+    vel.y = -0.52 + sin(t * 2.4 + float(idx)) * 0.22;
+    pos += vel * dt;
+    if (pos.y < 0.08) {
+      pos.y = 13.5;
+      pos.x = mod(pos.x + 22.0, 44.0) - 22.0;
+      pos.z = mod(pos.z + 20.0, 40.0) - 20.0;
+    }
+  } else {
+    float antiGrav = clamp(destr * 1.35 + rift * 0.65, 0.0, 1.5);
+    float gravityY = isEmber ? (1.0 + antiGrav * 1.3) : mix(-9.4, 2.0, clamp(antiGrav, 0.0, 1.0));
+    vel.y += gravityY * dt;
+
+    vec2 radial = pos.xz;
+    float dist = max(0.5, length(radial));
+    vec2 tangent = vec2(-radial.y, radial.x) / dist;
+    vel.xz += tangent * (antiGrav * 2.4 * dt);
+
+    // Keep debris swirling in dramatic perimeter ring outside inner hero duel zone
+    if (dist < 6.2) {
+      vel.xz += (radial / dist) * (6.2 - dist) * 2.2 * dt;
+    } else if (dist > 26.5) {
+      vel.xz -= (radial / dist) * (dist - 26.5) * 1.2 * dt;
+    }
+
+    if (pc.burstPosStr.w > 0.05) {
+      vec3 d = pos - pc.burstPosStr.xyz;
+      float dLen = length(d);
+      if (dLen < 10.5 && dLen > 0.05) {
+        float k = (1.0 - dLen / 10.5) * pc.burstPosStr.w;
+        vel += (d / dLen) * (k * 15.0 * dt);
+        vel.y += k * 4.8 * dt;
+        if (isEmber) {
+          p.colorGlow.rgb = mix(p.colorGlow.rgb, pc.burstColor.rgb, clamp(k * 0.5, 0.0, 0.7));
+        }
+      }
+    }
+
+    vel *= exp(-0.58 * dt);
+    float spd = length(vel);
+    if (spd > 16.0) vel *= 16.0 / spd;
+
+    pos += vel * dt;
+
+    if (pos.y < 0.05) {
+      pos.y = 0.05;
+      vel.y = abs(vel.y) * 0.42;
+      vel.xz *= 0.82;
+    } else if (pos.y > 21.0) {
+      pos.y = 0.4 + fract(p.velLife.w * 13.7 + t) * 2.0;
+      vel.y = 0.6;
+    }
+  }
+
+  p.posScale.xyz = pos;
+  p.velLife.xyz = vel;
+  p.rotSpin.xyz += vec3(p.rotSpin.w, p.rotSpin.w * 0.73, p.rotSpin.w * 0.51) * dt;
+  particles[idx] = p;
+}

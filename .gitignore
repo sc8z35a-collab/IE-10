@@ -4,3 +4,12 @@ dist/
 test-artifacts/
 *.log
 .DS_Store
+native-qa/build/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.keystore
+*.jks
+*.apk

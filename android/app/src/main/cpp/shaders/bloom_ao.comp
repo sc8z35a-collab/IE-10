@@ -1,0 +1,91 @@
+#version 460
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uHdrColor;
+layout(set = 0, binding = 1) uniform sampler2D uSceneDepth;
+layout(set = 0, binding = 2) uniform sampler2D uPingTex;
+layout(rgba16f, set = 0, binding = 3) uniform writeonly image2D uOutTex;
+
+layout(push_constant) uniform BloomAoPush {
+  vec4 params; // x = mode (0=extract+AO, 1=blurH, 2=blurV), y = threshold, z = nearPlane, w = farPlane
+} pc;
+
+float linearizeDepth(float d, float nearP, float farP) {
+  return (nearP * farP) / max(farP - d * (farP - nearP), 0.0001);
+}
+
+void main() {
+  ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+  ivec2 outSize = imageSize(uOutTex);
+  if (any(greaterThanEqual(gid, outSize))) return;
+
+  vec2 uv = (vec2(gid) + 0.5) / vec2(outSize);
+  int mode = int(pc.params.x + 0.5);
+
+  if (mode == 0) {
+    // 1. Selective HDR Bloom Extraction (4-tap box filter + smooth soft knee -> zero bloom whiteout!)
+    vec2 invSrc = 1.0 / vec2(textureSize(uHdrColor, 0));
+    vec3 c = (
+      texture(uHdrColor, uv + vec2(-0.5, -0.5) * invSrc).rgb +
+      texture(uHdrColor, uv + vec2( 0.5, -0.5) * invSrc).rgb +
+      texture(uHdrColor, uv + vec2(-0.5,  0.5) * invSrc).rgb +
+      texture(uHdrColor, uv + vec2( 0.5,  0.5) * invSrc).rgb
+    ) * 0.25;
+
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float threshold = pc.params.y;
+    float knee = threshold * 0.45;
+    float soft = clamp(lum - threshold + knee, 0.0, 2.0 * knee);
+    soft = (soft * soft) / max(4.0 * knee, 0.0001);
+    float contrib = max(soft, lum - threshold) / max(lum, 0.0001);
+    vec3 bloom = min(c * contrib, vec3(4.5));
+
+    // 2. Depth-Based Multi-Angle Screen-Space Horizon AO (no MRT needed -> ultra fast on Adreno 825!)
+    float dCenter = texture(uSceneDepth, uv).r;
+    float ao = 1.0;
+    if (dCenter < 0.9995) {
+      float zCenter = linearizeDepth(dCenter, pc.params.z, pc.params.w);
+      float radiusPx = clamp(24.0 / max(zCenter, 1.5), 2.5, 16.0);
+      vec2 stepUv = invSrc * radiusPx;
+      float occ = 0.0;
+      const vec2 DIRS[8] = vec2[](
+        vec2( 1.0,  0.0), vec2(-1.0,  0.0), vec2( 0.0,  1.0), vec2( 0.0, -1.0),
+        vec2( 0.707,  0.707), vec2(-0.707,  0.707), vec2( 0.707, -0.707), vec2(-0.707, -0.707)
+      );
+      for (int i = 0; i < 8; ++i) {
+        float ds = texture(uSceneDepth, uv + DIRS[i] * stepUv).r;
+        float zs = linearizeDepth(ds, pc.params.z, pc.params.w);
+        float diff = zCenter - zs;
+        if (diff > 0.06 && diff < 2.2) {
+          occ += smoothstep(0.06, 0.75, diff) * (1.0 - smoothstep(1.2, 2.2, diff));
+        }
+      }
+      ao = clamp(1.0 - (occ / 8.0) * 0.68, 0.42, 1.0);
+    }
+
+    imageStore(uOutTex, gid, vec4(bloom, ao));
+  } else {
+    // Separable 9-tap Gaussian Blur for Bloom RGB + Bilateral-Preserved AO in Alpha
+    vec2 invSize = 1.0 / vec2(outSize);
+    vec2 axis = (mode == 1) ? vec2(invSize.x, 0.0) : vec2(0.0, invSize.y);
+    const float W[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+    vec4 center = texture(uPingTex, uv);
+    vec3 sumBloom = center.rgb * W[0];
+    float sumAo = center.a * 0.42;
+    float aoWeight = 0.42;
+
+    for (int i = 1; i <= 4; ++i) {
+      vec2 ofs = axis * (float(i) * 1.45);
+      vec4 s0 = texture(uPingTex, uv + ofs);
+      vec4 s1 = texture(uPingTex, uv - ofs);
+      sumBloom += (s0.rgb + s1.rgb) * W[i];
+      if (i <= 2) {
+        float wAo = (i == 1) ? 0.21 : 0.08;
+        sumAo += (s0.a + s1.a) * wAo;
+        aoWeight += 2.0 * wAo;
+      }
+    }
+    imageStore(uOutTex, gid, vec4(sumBloom, sumAo / aoWeight));
+  }
+}

@@ -1,0 +1,469 @@
+{
+  "duration": 360,
+  "acts": [
+    {
+      "index": 0,
+      "code": "ACT I",
+      "title": "第一幕：村奥の異変と超人の疾走",
+      "subtitle": "アソルト＆メンション、古社の異変へ踏み込む",
+      "start": 0,
+      "end": 60
+    },
+    {
+      "index": 1,
+      "code": "ACT II",
+      "title": "第二幕：四天王襲撃・絶体絶命の包囲網",
+      "subtitle": "真木瑠偉・聡明・ディスクライ・メル里香の猛攻",
+      "start": 60,
+      "end": 130
+    },
+    {
+      "index": 2,
+      "code": "ACT III",
+      "title": "第三幕：奥村の三傑参戦と逆転共闘",
+      "subtitle": "西面・ぎーる乱掘・こにかん、戦場へ集結す",
+      "start": 130,
+      "end": 210
+    },
+    {
+      "index": 3,
+      "code": "ACT IV",
+      "title": "第四幕：終末降臨・破壊の化身メメン",
+      "subtitle": "世界が恐れる最恐スタンド『アポカリプス・メメント』",
+      "start": 210,
+      "end": 310
+    },
+    {
+      "index": 4,
+      "code": "ACT V",
+      "title": "第五幕：最終覚醒・メメン撃破と夜明け",
+      "subtitle": "十のスタンドが刻んだ村奥の審判",
+      "start": 310,
+      "end": 360
+    }
+  ],
+  "subtitles": [
+    {
+      "start": 3,
+      "end": 10,
+      "speaker": "ナレーション",
+      "text": "山深い村の奥地——古社を囲む静寂の大気が、突如として異様な重圧に震え始めた。"
+    },
+    {
+      "start": 11,
+      "end": 17,
+      "speaker": "ナレーション",
+      "text": "世界中の誰もがその名を口にすることすら恐れる最恐の破壊者「メメン」。その影が、この地へ迫っていた。"
+    },
+    {
+      "start": 19,
+      "end": 25,
+      "speaker": "アソルト",
+      "text": "メンション、感じるか！　この村の奥から凄まじいスタンド圧が渦巻いている！"
+    },
+    {
+      "start": 26,
+      "end": 33,
+      "speaker": "メンション",
+      "text": "ああ、並の気配じゃないなアソルト！　俺たちの身体能力とスタンドなら、正面から突破できる！"
+    },
+    {
+      "start": 34,
+      "end": 40,
+      "speaker": "アソルト",
+      "text": "出ろ、『クリムゾン・オーバードライブ』！　どんな敵だろうと、俺の連打で吹き飛ばしてやる！"
+    },
+    {
+      "start": 41,
+      "end": 47,
+      "speaker": "メンション",
+      "text": "空間座標ロック完了——『アジュール・リゾナンス』！　背中なら任せろ、アソルト！"
+    },
+    {
+      "start": 51,
+      "end": 59,
+      "speaker": "真木瑠偉",
+      "text": "ほう……メメン様のお膝元へ自ら飛び込んでくるとは愚かな。ここで消えてもらうぞ！"
+    },
+    {
+      "start": 62,
+      "end": 69,
+      "speaker": "真木瑠偉",
+      "text": "貫け、『スカーレット・スパイア』！　紅の結晶棘で貴様らの超人的な脚を縫い止める！"
+    },
+    {
+      "start": 70,
+      "end": 76,
+      "speaker": "アソルト",
+      "text": "甘いな！　その程度の棘、跳躍とオーバードライブの連打で全部へし折ってやる！"
+    },
+    {
+      "start": 78,
+      "end": 85,
+      "speaker": "聡明",
+      "text": "計算通りだ。『ロジック・プリズム』展開——六角光路網の屈折レーザーから逃げ場はない。"
+    },
+    {
+      "start": 86,
+      "end": 92,
+      "speaker": "メンション",
+      "text": "光路だろうが読んでみせる！　共鳴ステップで死角へ抜けるぞ！"
+    },
+    {
+      "start": 93,
+      "end": 100,
+      "speaker": "ディスクライ",
+      "text": "視界を奪われた獲物は脆い……『ファントム・ディスクライ』、お前の距離感は既に狂っている！"
+    },
+    {
+      "start": 102,
+      "end": 109,
+      "speaker": "メル里香",
+      "text": "あははっ！　大地ごと溶かしてあげる！　燃え上がれ『メルト・セレナーデ』！！"
+    },
+    {
+      "start": 112,
+      "end": 120,
+      "speaker": "アソルト",
+      "text": "くそっ、四方向からの同時連携……！　メンション、無理をするな、俺の後ろに下がれ！"
+    },
+    {
+      "start": 121,
+      "end": 129,
+      "speaker": "聡明",
+      "text": "チェックメイトだ。四天王全員のスタンド出力で、貴様ら二人を今ここで沈める。"
+    },
+    {
+      "start": 132,
+      "end": 139,
+      "speaker": "西面",
+      "text": "——我が古社の境内で好き勝手は許さん。『ウエスト・ホライゾン』、全衝撃を西方へ偏向せよ！"
+    },
+    {
+      "start": 140,
+      "end": 147,
+      "speaker": "アソルト",
+      "text": "四人の一撃を一瞬で弾き返しただと！？　あんたは……この村の守護者か！"
+    },
+    {
+      "start": 150,
+      "end": 157,
+      "speaker": "ぎーる乱掘",
+      "text": "ガハハハ！　俺を忘れちゃ困るぜ！　『ディープ・ドリラー・ギール』、大地ごとぶち抜くぞぉ！！"
+    },
+    {
+      "start": 158,
+      "end": 165,
+      "speaker": "メル里香",
+      "text": "きゃっ！？　溶岩の波が岩柱で全部押し返された！？　何なのこの馬鹿力！"
+    },
+    {
+      "start": 170,
+      "end": 178,
+      "speaker": "こにかん",
+      "text": "ふふ、役者は揃ったね。『クロノ・コニカル』——円錐領域の時間よ、しばし眠れ。"
+    },
+    {
+      "start": 179,
+      "end": 185,
+      "speaker": "聡明",
+      "text": "なっ……プリズムレーザーの速度が極端に鈍化している！？　時間操作系のスタンドだと！？"
+    },
+    {
+      "start": 187,
+      "end": 196,
+      "speaker": "西面",
+      "text": "アソルト、メンション！　こにかんの遅延領域が効いている今こそ好機だ、一斉に叩くぞ！"
+    },
+    {
+      "start": 197,
+      "end": 208,
+      "speaker": "アソルト＆メンション",
+      "text": "ああ！　最高の仲間が揃ったな！　『オーバードライブ』×『リゾナンス』——全速連撃、オラァァァ！！"
+    },
+    {
+      "start": 211,
+      "end": 217,
+      "speaker": "こにかん",
+      "text": "待って……空が裂けた！？　この圧倒的な破壊波動……まさか、本人が直々に……！"
+    },
+    {
+      "start": 218,
+      "end": 227,
+      "speaker": "メメン",
+      "text": "余興は終わりだ。愚かな虫けらどもめ……世界が震える真の破壊を、その骨髄へ刻んでやろう。"
+    },
+    {
+      "start": 229,
+      "end": 238,
+      "speaker": "メメン",
+      "text": "顕現せよ、我が終末の王——『アポカリプス・メメント』！！　大地も法則も、すべて塵へ還れ！"
+    },
+    {
+      "start": 240,
+      "end": 249,
+      "speaker": "ぎーる乱掘",
+      "text": "うおおおっ！？　地面が丸ごと剥がれて空へ浮き上がってる！　なんだこの規格外の破壊力は！！"
+    },
+    {
+      "start": 253,
+      "end": 262,
+      "speaker": "アソルト",
+      "text": "怯むな！　俺たち五人のスタンドを繋げば、絶対に奴の懐へ届く！　西面、ぎーる、こにかん、頼む！"
+    },
+    {
+      "start": 264,
+      "end": 274,
+      "speaker": "西面＆ぎーる乱掘",
+      "text": "応！　『ウエスト・ホライゾン』最大展開！　『ディープ・ドリラー』突貫突破ぁっ！"
+    },
+    {
+      "start": 276,
+      "end": 284,
+      "speaker": "こにかん",
+      "text": "『クロノ・コニカル』限界開放！　ほんの数秒でもメメンの破壊波動を遅らせてみせる！"
+    },
+    {
+      "start": 286,
+      "end": 296,
+      "speaker": "メメン",
+      "text": "無駄だと言ったはずだ！　時間遅延ごと空間を粉砕する——終末崩壊『カタクリズム・デストラクション』！！"
+    },
+    {
+      "start": 299,
+      "end": 308,
+      "speaker": "メンション",
+      "text": "ぐっ……三人が吹き飛ばされた……！　アソルト、まだ立てるか……奴の最後の一撃が来るぞ……！"
+    },
+    {
+      "start": 311,
+      "end": 319,
+      "speaker": "アソルト",
+      "text": "立てるに決まってる……！　仲間が命を張って繋いだこの一秒、無駄になんかさせるか！"
+    },
+    {
+      "start": 320,
+      "end": 326,
+      "speaker": "メンション",
+      "text": "身体能力もスタンドも、限界の先へ共鳴させる！　行くぞアソルト——最終覚醒だ！！"
+    },
+    {
+      "start": 327,
+      "end": 335,
+      "speaker": "アソルト＆メンション",
+      "text": "『クリムゾン・オーバードライブ』×『アジュール・リゾナンス』極限連動——メメン、お前の破壊を打ち砕く！！"
+    },
+    {
+      "start": 336,
+      "end": 343,
+      "speaker": "メメン",
+      "text": "馬鹿な……我が『アポカリプス・メメント』の破壊波動が押し返されるだと！？　ぐあああああっ！！"
+    },
+    {
+      "start": 345,
+      "end": 352,
+      "speaker": "ナレーション",
+      "text": "空の亀裂が閉じ、崩れかけた村の奥地へ穏やかな朝焼けの光が差し込んだ。"
+    },
+    {
+      "start": 353,
+      "end": 359.5,
+      "speaker": "アソルト",
+      "text": "終わったな……メンション、西面、ぎーる乱掘、こにかん。お前たちとなら、どんな未来も切り拓ける。"
+    }
+  ],
+  "eyecatches": [
+    {
+      "start": 34,
+      "end": 40,
+      "characterId": "assault"
+    },
+    {
+      "start": 41,
+      "end": 47,
+      "characterId": "mention"
+    },
+    {
+      "start": 62,
+      "end": 68,
+      "characterId": "makiRui"
+    },
+    {
+      "start": 78,
+      "end": 84,
+      "characterId": "soumei"
+    },
+    {
+      "start": 93,
+      "end": 99,
+      "characterId": "descry"
+    },
+    {
+      "start": 102,
+      "end": 108,
+      "characterId": "meruRika"
+    },
+    {
+      "start": 132,
+      "end": 138,
+      "characterId": "nishimen"
+    },
+    {
+      "start": 150,
+      "end": 156,
+      "characterId": "giiru"
+    },
+    {
+      "start": 170,
+      "end": 176,
+      "characterId": "konikan"
+    },
+    {
+      "start": 216,
+      "end": 224,
+      "characterId": "memen"
+    }
+  ],
+  "characters": [
+    {
+      "index": 0,
+      "id": "assault",
+      "nameJa": "アソルト",
+      "nameEn": "ASSAULT",
+      "faction": "protagonist",
+      "factionLabel": "PROTAGONIST · 超人闘士",
+      "roleTitle": "主人公・超高速体術使い",
+      "standNameJa": "クリムゾン・オーバードライブ",
+      "standNameEn": "CRIMSON OVERDRIVE",
+      "standAbilityJa": "衝撃の運動エネルギーを連鎖増幅する超音速連打スタンド",
+      "accentHex": "#e2ae46",
+      "glowHex": "#ff5a2c"
+    },
+    {
+      "index": 1,
+      "id": "mention",
+      "nameJa": "メンション",
+      "nameEn": "MENTION",
+      "faction": "protagonist",
+      "factionLabel": "PROTAGONIST · 盟友",
+      "roleTitle": "アソルトの親友・超反射体術使い",
+      "standNameJa": "アジュール・リゾナンス",
+      "standNameEn": "AZURE RESONANCE",
+      "standAbilityJa": "空間座標を共鳴リンクし瞬時転移と精密連撃を生む蒼銀スタンド",
+      "accentHex": "#3adcf0",
+      "glowHex": "#32f0ff"
+    },
+    {
+      "index": 2,
+      "id": "nishimen",
+      "nameJa": "西面",
+      "nameEn": "NISHIMEN",
+      "faction": "ally",
+      "factionLabel": "ALLY · 奥村の守護者",
+      "roleTitle": "古社を守る孤高の剣客",
+      "standNameJa": "ウエスト・ホライゾン",
+      "standNameEn": "WEST HORIZON",
+      "standAbilityJa": "あらゆる衝撃を西方位相へ偏向反射し空間断層を斬る武神スタンド",
+      "accentHex": "#3dc99a",
+      "glowHex": "#4bffb8"
+    },
+    {
+      "index": 3,
+      "id": "giiru",
+      "nameJa": "ぎーる乱掘",
+      "nameEn": "GIIRU RANKUTSU",
+      "faction": "ally",
+      "factionLabel": "ALLY · 破砕の豪傑",
+      "roleTitle": "大地を穿つ剛腕の採掘闘士",
+      "standNameJa": "ディープ・ドリラー・ギール",
+      "standNameEn": "DEEP DRILLER GIIRU",
+      "standAbilityJa": "双腕の超回転ドリルで地殻と戦場地形を操る重機巨神スタンド",
+      "accentHex": "#f4c344",
+      "glowHex": "#ffaa22"
+    },
+    {
+      "index": 4,
+      "id": "konikan",
+      "nameJa": "こにかん",
+      "nameEn": "KONIKAN",
+      "faction": "ally",
+      "factionLabel": "ALLY · 時空の秘術師",
+      "roleTitle": "戦局を覆す変幻自在の策士",
+      "standNameJa": "クロノ・コニカル",
+      "standNameEn": "CHRONO CONICAL",
+      "standAbilityJa": "円錐領域内の時間流速を極限遅延させる真鍮歯車の秘術スタンド",
+      "accentHex": "#dba94c",
+      "glowHex": "#52ffaa"
+    },
+    {
+      "index": 5,
+      "id": "makiRui",
+      "nameJa": "真木瑠偉",
+      "nameEn": "MAKI RUI",
+      "faction": "minion",
+      "factionLabel": "MEMEN FOUR · 先鋒",
+      "roleTitle": "メメン四天王・紅棘の斬込隊長",
+      "standNameJa": "スカーレット・スパイア",
+      "standNameEn": "SCARLET SPIRE",
+      "standAbilityJa": "紅結晶の棘柱を無数に射出し戦場を貫く穿孔スタンド",
+      "accentHex": "#e6294b",
+      "glowHex": "#ff2452"
+    },
+    {
+      "index": 6,
+      "id": "soumei",
+      "nameJa": "聡明",
+      "nameEn": "SOUMEI",
+      "faction": "minion",
+      "factionLabel": "MEMEN FOUR · 参謀",
+      "roleTitle": "メメン四天王・冷徹なる光路計算者",
+      "standNameJa": "ロジック・プリズム",
+      "standNameEn": "LOGIC PRISM",
+      "standAbilityJa": "光学プリズム格子を展開し多角屈折レーザーで敵を封殺するスタンド",
+      "accentHex": "#4ecbff",
+      "glowHex": "#6ce8ff"
+    },
+    {
+      "index": 7,
+      "id": "descry",
+      "nameJa": "ディスクライ",
+      "nameEn": "DESCRY",
+      "faction": "minion",
+      "factionLabel": "MEMEN FOUR · 隠密奇襲",
+      "roleTitle": "メメン四天王・死角を狩る追跡者",
+      "standNameJa": "ファントム・ディスクライ",
+      "standNameEn": "PHANTOM DESCRY",
+      "standAbilityJa": "空間距離感と視覚を歪曲し死角から斬撃を叩き込む隠密スタンド",
+      "accentHex": "#78ff38",
+      "glowHex": "#80ff38"
+    },
+    {
+      "index": 8,
+      "id": "meruRika",
+      "nameJa": "メル里香",
+      "nameEn": "MERU RIKA",
+      "faction": "minion",
+      "factionLabel": "MEMEN FOUR · 殲滅",
+      "roleTitle": "メメン四天王・灼熱融解の紅一点",
+      "standNameJa": "メルト・セレナーデ",
+      "standNameEn": "MELT SERENADE",
+      "standAbilityJa": "触れた大地と物質を灼熱溶岩へ融解爆散させる高熱波動スタンド",
+      "accentHex": "#ff8b42",
+      "glowHex": "#ff6b24"
+    },
+    {
+      "index": 9,
+      "id": "memen",
+      "nameJa": "メメン",
+      "nameEn": "MEMEN",
+      "faction": "boss",
+      "factionLabel": "FINAL BOSS · 世界が恐れる破壊の化身",
+      "roleTitle": "最強のボス・終末破壊の支配者",
+      "standNameJa": "アポカリプス・メメント",
+      "standNameEn": "APOCALYPSE MEMENTO",
+      "standAbilityJa": "大地・空間・物質をボクセル単位で崩壊消滅させる世界最恐の四腕破壊スタンド",
+      "accentHex": "#f0b53e",
+      "glowHex": "#ff2b14"
+    }
+  ]
+}
