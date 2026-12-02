@@ -1,0 +1,19 @@
+{
+  "name": "村奥ノ審判 — VOXEL STAND CHRONICLES: IE-10",
+  "short_name": "IE-10 Voxel",
+  "description": "6分間の高密度マイクロボクセル・スタンドバトルシネマ（10体・10スタンド・横全画面対応）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0b0e",
+  "theme_color": "#0b0b0e",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
