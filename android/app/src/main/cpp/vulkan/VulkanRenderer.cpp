@@ -1155,23 +1155,45 @@ bool VulkanRenderer::recreateSwapchain(ANativeWindow* window) {
   VkSurfaceCapabilitiesKHR caps{};
   VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physDevice_, surface_, &caps));
 
-  // Official Android/Adreno Vulkan Pre-Rotation!
+  // Official Android/Adreno Vulkan Pre-Rotation (Khronos spec + Android Developers guide)
   VkSurfaceTransformFlagBitsKHR preT = caps.currentTransform;
+  if (!(caps.supportedTransforms & preT)) {
+    preT = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+  }
   if (preT == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) preRotateMode_ = 1.0f;
   else if (preT == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR) preRotateMode_ = 2.0f;
   else if (preT == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) preRotateMode_ = 3.0f;
-  else preRotateMode_ = 0.0f;
+  else {
+    preT = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    preRotateMode_ = 0.0f;
+  }
+  currentTransform_ = preT;
   telemetry_.preRotationActive = (preRotateMode_ > 0.5f);
 
-  swapExtent_ = caps.currentExtent;
-  if (swapExtent_.width == 0xFFFFFFFFu || swapExtent_.width == 0) {
-    swapExtent_.width = static_cast<uint32_t>(ANativeWindow_getWidth(window));
-    swapExtent_.height = static_cast<uint32_t>(ANativeWindow_getHeight(window));
+  VkExtent2D curExtent = caps.currentExtent;
+  if (curExtent.width == 0xFFFFFFFFu || curExtent.width == 0 || curExtent.height == 0) {
+    curExtent.width = static_cast<uint32_t>(std::max(1, ANativeWindow_getWidth(window)));
+    curExtent.height = static_cast<uint32_t>(std::max(1, ANativeWindow_getHeight(window)));
   }
+  lastSurfaceExtent_ = curExtent;
 
-  // Logical landscape dimensions for internal HDR rendering
-  const uint32_t logicalW = std::max(swapExtent_.width, swapExtent_.height);
-  const uint32_t logicalH = std::min(swapExtent_.width, swapExtent_.height);
+  // Logical landscape dimensions for internal HDR rendering (current rotated window dimensions)
+  const uint32_t logicalW = std::max(curExtent.width, curExtent.height);
+  const uint32_t logicalH = std::min(curExtent.width, curExtent.height);
+
+  // Per Android Vulkan Pre-Rotation spec, swapchain imageExtent MUST match the display's
+  // identity (unrotated) dimensions whenever preTransform is ROTATE_90 or ROTATE_270!
+  swapExtent_ = curExtent;
+  if (preT == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR || preT == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) {
+    std::swap(swapExtent_.width, swapExtent_.height);
+  }
+  swapExtent_.width = std::clamp(swapExtent_.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+  swapExtent_.height = std::clamp(swapExtent_.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+
+  IE10_LOGI("Swapchain preTransform=0x%x (mode=%.0f) curExtent=%ux%u -> swapExtent=%ux%u logical=%ux%u",
+            static_cast<unsigned>(preT), preRotateMode_,
+            curExtent.width, curExtent.height, swapExtent_.width, swapExtent_.height, logicalW, logicalH);
+
   // Cap internal render height gracefully at 1080p for blazing 120Hz thermal headroom on 1.5K AMOLED
   const float scaleCap = (logicalH > 1080u) ? (1080.0f / static_cast<float>(logicalH)) : 1.0f;
   displayW_ = std::max(640u, static_cast<uint32_t>(static_cast<float>(logicalW) * scaleCap) & ~1u);
@@ -1227,6 +1249,9 @@ bool VulkanRenderer::recreateSwapchain(ANativeWindow* window) {
 
   const uint32_t targetHdrW = std::max(320u, static_cast<uint32_t>(static_cast<float>(displayW_) * drsScale_) & ~1u);
   const uint32_t targetHdrH = std::max(180u, static_cast<uint32_t>(static_cast<float>(displayH_) * drsScale_) & ~1u);
+  if (hdrFb_ != VK_NULL_HANDLE && hdrW_ == targetHdrW && hdrH_ == targetHdrH) {
+    return true;
+  }
   return createRenderTargets(targetHdrW, targetHdrH);
 }
 
@@ -1379,6 +1404,7 @@ bool VulkanRenderer::renderFrame(const story::FrameSceneOutput& scene) {
   VkResult acq = vkAcquireNextImageKHR(device_, swapchain_, 100000000ULL, imgAvailSem_, VK_NULL_HANDLE, &imgIdx);
   if (acq == VK_ERROR_OUT_OF_DATE_KHR) return false;
   if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) return false;
+  bool suboptimal = (acq == VK_SUBOPTIMAL_KHR);
 
   uint32_t recIdx = 0;
   bool recordThisFrame = false;
@@ -1424,7 +1450,7 @@ bool VulkanRenderer::renderFrame(const story::FrameSceneOutput& scene) {
   pi.swapchainCount = 1;
   pi.pSwapchains = &swapchain_;
   pi.pImageIndices = &imgIdx;
-  vkQueuePresentKHR(queue_, &pi);
+  const VkResult pres = vkQueuePresentKHR(queue_, &pi);
 
   if (recordThisFrame) {
     VkPresentInfoKHR rpi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -1434,6 +1460,22 @@ bool VulkanRenderer::renderFrame(const story::FrameSceneOutput& scene) {
     rpi.pSwapchains = &recSwapchain_;
     rpi.pImageIndices = &recIdx;
     vkQueuePresentKHR(queue_, &rpi);
+  }
+
+  if (pres == VK_ERROR_OUT_OF_DATE_KHR) {
+    return false;
+  }
+  if (suboptimal || pres == VK_SUBOPTIMAL_KHR) {
+    // Recreate swapchain when Android reports an orientation/size change (including 180 deg
+    // landscape <-> reverse-landscape flips that do not trigger surfaceChanged).
+    VkSurfaceCapabilitiesKHR caps{};
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physDevice_, surface_, &caps) == VK_SUCCESS) {
+      if (caps.currentTransform != currentTransform_ ||
+          caps.currentExtent.width != lastSurfaceExtent_.width ||
+          caps.currentExtent.height != lastSurfaceExtent_.height) {
+        return false;
+      }
+    }
   }
   return true;
 }
@@ -1508,7 +1550,7 @@ bool VulkanRenderer::renderFrame(const story::FrameSceneOutput& scene) {
   VK_CHECK(vkBeginCommandBuffer(cmdBuf_, &bi));
 
   recordComputeAndScenePasses(cmdBuf_, scene);
-  recordPostPass(cmdBuf_, presentPass_, headlessFb_, displayW_, displayH_, 0.0f);
+  recordPostPass(cmdBuf_, presentPass_, headlessFb_, displayW_, displayH_, preRotateMode_);
   headlessOut_.currentLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 
   VkBufferImageCopy region{};

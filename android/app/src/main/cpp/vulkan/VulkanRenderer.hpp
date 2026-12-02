@@ -47,6 +47,7 @@ public:
   void detachRecordingSurface();
 #else
   bool initHeadless(uint32_t width, uint32_t height, bool enableValidation, const voxel::VoxelAssetLibrary& assets);
+  void setHeadlessPreRotateMode(float mode) { preRotateMode_ = mode; }
   bool readbackRgba(std::vector<uint8_t>& outRgba, uint32_t& outW, uint32_t& outH);
 #endif
 
@@ -160,6 +161,8 @@ private:
   std::vector<VkImageView> swapViews_;
   std::vector<VkFramebuffer> swapFbs_;
   VkExtent2D swapExtent_{0, 0};
+  VkExtent2D lastSurfaceExtent_{0, 0};
+  VkSurfaceTransformFlagBitsKHR currentTransform_ = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 
   // Direct Hardware MediaCodec InputSurface Recording Swapchain!
   VkSurfaceKHR recSurface_ = VK_NULL_HANDLE;
