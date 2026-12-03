@@ -1,5 +1,6 @@
 #pragma once
 #include "../story/StoryDataGenerated.hpp"
+#include "../story/StoryEngine.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -24,11 +25,13 @@ public:
   bool start();
   void stop();
 
+  void setEpisode(uint32_t episodeIndex);
   void setPlaying(bool playing);
   void setMuted(bool muted);
   void setTimeScale(float scale);
   void onSeek(float storyTime);
   void syncTimeline(float storyTime);
+  void triggerEp2Events(const std::vector<story::Ep2AudioEvent>& events);
 
   // Director Video Recorder PCM capture tee (48kHz stereo S16LE)
   void setRecordingCapture(bool enabled);
@@ -61,12 +64,14 @@ private:
   };
 
   void spawnTone(float freq, float duration, Wave wave, float gainVal, float freqEnd = -1.0f, bool rawPitch = false, float pan = 0.0f);
-  void spawnNoise(float duration, float gainVal);
+  void spawnNoise(float duration, float gainVal, float pan = 0.0f);
   void playMusicStep(int step, float t);
+  void playEp2MusicStep(int step, float t);
   void playVfxSound(const story::VfxEvent& ev);
+  void playEp2Foley(const story::Ep2AudioEvent& ev);
   float getPitchScale() const;
 
-  static constexpr size_t MAX_VOICES = 48;
+  static constexpr size_t MAX_VOICES = 64;
   static constexpr size_t REC_RING_CAPACITY = SAMPLE_RATE * CHANNELS * 4; // 4 seconds ring buffer
 
   std::mutex voiceMutex_;
@@ -75,6 +80,7 @@ private:
   float currentCutoff_ = 18000.0f;
   float currentQ_ = 0.9f;
 
+  std::atomic<uint32_t> episodeIndex_{2u};
   std::atomic<bool> playing_{false};
   std::atomic<bool> muted_{false};
   std::atomic<float> timeScale_{1.0f};

@@ -1,0 +1,185 @@
+#version 460
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+struct DebrisParticle {
+  vec4 posScale;  // xyz = position, w = scale
+  vec4 velLife;   // xyz = velocity, w = life / rain-streak flag (> 2.0 means elongated raindrop!)
+  vec4 colorGlow; // rgb = linear color, w = emissive glow
+  vec4 rotSpin;   // xyz = euler angles, w = spin speed
+};
+
+layout(std430, set = 0, binding = 0) buffer DebrisBuffer {
+  DebrisParticle particles[];
+};
+
+layout(std140, set = 0, binding = 1) uniform Ep2DebrisParams {
+  vec4 simParams;       // x=dt, y=time, z=stageIndex, w=resetFlag
+  vec4 weatherParams;   // x=rainIntensity, y=emberIntensity, z=activeRatio, w=burstCount
+  vec4 stageFloorColor; // rgb=ambientDebrisColor, w=floorY
+  vec4 burstPosRad[8];  // xyz=world fracture/clash pos, w=radius
+  vec4 burstVelStr[8];  // xyz=impulse dir, w=strength
+  vec4 burstColGlow[8]; // rgb=material color, w=emissive glow
+} ep2;
+
+uint pcg(uint v) {
+  uint state = v * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+float rand01(inout uint seed) {
+  seed = pcg(seed);
+  return float(seed) * (1.0 / 4294967295.0);
+}
+
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  uint totalCount = 65536u;
+  if (idx >= totalCount) return;
+
+  float dt = clamp(ep2.simParams.x, 0.0, 0.05);
+  float t = ep2.simParams.y;
+  bool doReset = (ep2.simParams.w > 0.5);
+  float rainAmt = ep2.weatherParams.x;
+  float emberAmt = ep2.weatherParams.y;
+  float activeRatio = ep2.weatherParams.z;
+  int burstCount = min(8, int(ep2.weatherParams.w + 0.5));
+  float floorY = ep2.stageFloorColor.w;
+
+  // Deterministic pause / pre-rotation freeze: if dt == 0 and not resetting, leave particles untouched.
+  if (!doReset && dt <= 0.0001) return;
+
+  // Partition 65,536 particles:
+  // [0 .. 16383]: Stage weather (fine cinematic rain streaks / drifting embers & atmospheric motes)
+  // [16384 .. 65535]: Targeted physical destruction chunks, glass shards & clash sparks (dormant until real burst!)
+  bool isWeather = (idx < 16384u);
+  DebrisParticle p = particles[idx];
+
+  uint seed = idx * 1664525u + uint(t * 240.0) * 747796405u + 1013904223u;
+
+  if (isWeather) {
+    float normW = float(idx) / 16384.0;
+    bool isRain = (rainAmt > 0.12) && ((idx & 1u) == 0u);
+    float cut = isRain ? (rainAmt * 0.42 * activeRatio) : (emberAmt * 0.24 * activeRatio);
+    if (normW > cut) {
+      p.posScale = vec4(0.0, -999.0, 0.0, 0.0);
+      p.velLife = vec4(0.0);
+      particles[idx] = p;
+      return;
+    }
+
+    if (doReset || p.posScale.y < floorY - 2.0 || p.posScale.y > 26.0 || p.velLife.w <= 0.0) {
+      float rx = (rand01(seed) - 0.5) * 34.0;
+      float rz = (rand01(seed) - 0.5) * 34.0;
+      float ry = isRain ? (floorY + 1.0 + rand01(seed) * 18.0) : (floorY + 0.3 + rand01(seed) * 14.0);
+      p.posScale = vec4(rx, ry, rz, isRain ? (0.012 + rand01(seed) * 0.008) : (0.018 + rand01(seed) * 0.020));
+      if (isRain) {
+        // velLife.w > 5.0 strictly tags rain streaks (never collides with debris life <= 2.0!)
+        p.velLife = vec4(-1.8 - rand01(seed) * 1.1, -24.0 - rand01(seed) * 6.0, -0.9, 6.0);
+        p.colorGlow = vec4(0.56, 0.74, 0.94, 0.55);
+      } else {
+        p.velLife = vec4((rand01(seed) - 0.5) * 2.0, 1.2 + rand01(seed) * 2.4, (rand01(seed) - 0.5) * 2.0, 0.8 + rand01(seed));
+        p.colorGlow = vec4(mix(ep2.stageFloorColor.rgb, vec3(1.0, 0.62, 0.22), 0.72), 1.85);
+      }
+      p.rotSpin = vec4(rand01(seed) * 6.28, rand01(seed) * 6.28, rand01(seed) * 6.28, (rand01(seed) - 0.5) * 4.0);
+      particles[idx] = p;
+      return;
+    }
+
+    p.posScale.xyz += p.velLife.xyz * dt;
+    if (isRain) {
+      if (p.posScale.y < floorY + 0.05) {
+        p.posScale.y = floorY + 16.0 + rand01(seed) * 4.0;
+        p.posScale.x = (rand01(seed) - 0.5) * 34.0;
+        p.posScale.z = (rand01(seed) - 0.5) * 34.0;
+      }
+    } else {
+      p.velLife.x += sin(t * 2.5 + float(idx)) * 0.8 * dt;
+      p.velLife.w -= dt * 0.35;
+      p.rotSpin.xyz += vec3(p.rotSpin.w, p.rotSpin.w * 0.7, 0.4) * dt;
+    }
+    particles[idx] = p;
+    return;
+  }
+
+  // Targeted Fracture & Clash Debris Pool [16384 .. 65535]
+  uint debIdx = idx - 16384u;
+  float normD = float(debIdx) / 49152.0;
+  if (doReset || normD > activeRatio * 0.85) {
+    // Keep pristine stage floors clean on reset — debris ONLY spawns from real fracture & clash bursts!
+    p.posScale = vec4(0.0, -999.0, 0.0, 0.0);
+    p.velLife = vec4(0.0);
+    p.colorGlow = vec4(0.0);
+    particles[idx] = p;
+    return;
+  }
+
+  // Spawn focused burst clouds strictly at real-time structural fracture & heavy clash coordinates!
+  uint sliceSlot = (debIdx + uint(t * 1440.0) * 193u) % 72u;
+  bool shouldSpawnAtBurst = (burstCount > 0) && (sliceSlot == 0u) && (p.velLife.w <= 0.02);
+  if (shouldSpawnAtBurst) {
+    int bIdx = int(debIdx % uint(burstCount));
+    vec3 bPos = ep2.burstPosRad[bIdx].xyz;
+    float bRad = max(0.30, ep2.burstPosRad[bIdx].w);
+    vec3 bDir = ep2.burstVelStr[bIdx].xyz;
+    float bStr = clamp(ep2.burstVelStr[bIdx].w, 0.6, 2.6);
+    vec3 bCol = ep2.burstColGlow[bIdx].rgb;
+    float bGlow = ep2.burstColGlow[bIdx].w;
+
+    vec3 randDir = normalize(vec3(rand01(seed) - 0.5, rand01(seed) * 0.90 - 0.10, rand01(seed) - 0.5) + vec3(1e-4));
+    p.posScale.xyz = bPos + randDir * (rand01(seed) * bRad * 0.72);
+    bool isSpark = (debIdx % 4u == 0u) && (bGlow > 0.25);
+    p.posScale.w = isSpark ? (0.016 + rand01(seed) * 0.018) : (0.036 + rand01(seed) * 0.068);
+
+    vec3 launchVel = normalize(randDir * 0.72 + bDir * 0.55 + vec3(0.0, 0.35, 0.0)) * (4.5 + rand01(seed) * 11.5 * bStr);
+    // Life strictly in [0.4, 1.95] — NEVER crosses rain-streak tag (> 5.0)!
+    p.velLife = vec4(launchVel, isSpark ? (0.35 + rand01(seed) * 0.45) : (1.05 + rand01(seed) * 0.90));
+    p.colorGlow = vec4(bCol * (0.72 + rand01(seed) * 0.40), isSpark ? min(2.6, max(1.8, bGlow)) : bGlow * 0.35);
+    p.rotSpin = vec4(rand01(seed) * 6.28, rand01(seed) * 6.28, rand01(seed) * 6.28, (rand01(seed) - 0.5) * 14.0);
+    particles[idx] = p;
+    return;
+  }
+
+  // Dormant particle stays hidden until next real fracture event
+  if (p.velLife.w <= 0.01 || p.posScale.y < -100.0) {
+    p.posScale = vec4(0.0, -999.0, 0.0, 0.0);
+    p.velLife.w = 0.0;
+    particles[idx] = p;
+    return;
+  }
+
+  // Integrate realistic ballistic debris physics (gravity + air drag + floor bounce + clean shrink-out!)
+  vec3 pos = p.posScale.xyz;
+  vec3 vel = p.velLife.xyz;
+  float life = p.velLife.w - dt * 0.85;
+
+  vel.y -= 18.8 * dt;
+  vel *= exp(-0.48 * dt);
+  pos += vel * dt;
+
+  float ground = floorY + p.posScale.w * 0.55;
+  if (pos.y < ground) {
+    pos.y = ground;
+    if (abs(vel.y) > 1.4) {
+      vel.y = abs(vel.y) * 0.34;
+      vel.xz *= 0.65;
+      p.rotSpin.w *= 0.65;
+    } else {
+      vel.y = 0.0;
+      vel.xz *= 0.40;
+      p.rotSpin.w *= 0.30;
+    }
+  }
+
+  if (life <= 0.01) {
+    p.posScale = vec4(0.0, -999.0, 0.0, 0.0);
+    p.velLife = vec4(0.0);
+  } else {
+    float fadeScale = (life < 0.35) ? (life / 0.35) : 1.0;
+    p.posScale = vec4(pos, p.posScale.w * mix(1.0, fadeScale, 0.12));
+    p.velLife = vec4(vel, life);
+    p.rotSpin.xyz += vec3(p.rotSpin.w, p.rotSpin.w * 0.77, p.rotSpin.w * 0.53) * dt;
+  }
+  particles[idx] = p;
+}

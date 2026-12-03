@@ -24,8 +24,9 @@ layout(std140, set = 0, binding = 0) uniform FrameUBO {
   vec4 dofParams;
   vec4 screenParams;
   vec4 shockParams;
-  vec4 pointLightsPos[8];
-  vec4 pointLightsCol[8];
+  vec4 ep2EnvParams;
+  vec4 pointLightsPos[16];
+  vec4 pointLightsCol[16];
 } ubo;
 
 layout(set = 0, binding = 1) uniform sampler3D uVxgiVolume;

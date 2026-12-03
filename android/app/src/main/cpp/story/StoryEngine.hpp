@@ -31,8 +31,9 @@ struct alignas(16) FrameUBO {
   math::Vec4 dofParams;       // dofFocus, dofBokeh, nearPlane, farPlane
   math::Vec4 screenParams;    // renderW, renderH, preRotateMode, exposure
   math::Vec4 shockParams;     // shockX, shockY, shockStrength, shockPhase
-  math::Vec4 pointLightsPos[8];
-  math::Vec4 pointLightsCol[8];
+  math::Vec4 ep2EnvParams;    // x=wetness, y=skyMode (0=Ep1, 1..6=Ep2 biomes), z=rainIntensity, w=cutFade
+  math::Vec4 pointLightsPos[16];
+  math::Vec4 pointLightsCol[16];
 };
 
 struct alignas(16) VxgiUBO {
@@ -52,6 +53,36 @@ struct alignas(16) DebrisPushParams {
   float dawnSettle;
   float activeRatio;
   float pad0;
+};
+
+struct alignas(16) Ep2DebrisUBO {
+  math::Vec4 simParams;       // x=dt, y=time, z=stageIndex, w=resetFlag
+  math::Vec4 weatherParams;   // x=rainIntensity, y=emberIntensity, z=activeRatio, w=burstCount
+  math::Vec4 stageFloorColor; // rgb=ambientDebrisColor, w=floorY
+  math::Vec4 burstPosRad[8];  // xyz=world break/clash pos, w=radius
+  math::Vec4 burstVelStr[8];  // xyz=impulse dir, w=strength
+  math::Vec4 burstColGlow[8]; // rgb=material color, w=emissive glow
+};
+
+enum class Ep2FoleyKind : uint8_t {
+  None = 0,
+  StrikeHit = 1,
+  HeavySlam = 2,
+  MetalParry = 3,
+  GlassShatter = 4,
+  ConcreteCollapse = 5,
+  WoodSplinter = 6,
+  CrystalBreak = 7,
+  ShockwaveBoom = 8,
+  DashWhoosh = 9,
+  StageCut = 10,
+};
+
+struct Ep2AudioEvent {
+  uint32_t eventId = 0;
+  Ep2FoleyKind kind = Ep2FoleyKind::None;
+  float intensity = 1.0f;
+  float pan = 0.0f;
 };
 
 struct MeshDrawItem {
@@ -79,9 +110,23 @@ struct FrameSceneOutput {
   FrameUBO frameUbo{};
   VxgiUBO vxgiUbo{};
   DebrisPushParams debrisPush{};
+  Ep2DebrisUBO ep2DebrisUbo{};
   std::vector<MeshDrawItem> opaqueDraws;
   std::vector<MeshDrawItem> translucentDraws;
+  std::vector<MeshDrawItem> ep2OpaqueDraws;
+  std::vector<MeshDrawItem> ep2TransDraws;
   std::vector<VfxDrawItem> vfxDraws;
+  std::vector<Ep2AudioEvent> ep2AudioEvents;
+  uint32_t episodeIndex = 1; // 1 = Episode 1 (Voxel), 2 = Episode 2 (High-Poly PBR)
+  uint32_t activeStageIndex = 0;
+  uint32_t activeBattleIndex = 0;
+  uint32_t fracturedBlockCount = 0;
+  uint32_t totalStageBlocks = 0;
+  uint32_t activeStrikeCount = 0;
+  float cameraShakeAmplitude = 0.0f; // STRICTLY 0.0f for Episode 2 (verified by QA invariant)
+  math::Vec3 cameraPosOut{0, 0, 0};
+  math::Vec3 cameraLookOut{0, 0, 0};
+  uint32_t cameraShotId = 0;
   float storyTime = 0.0f;
   float effectiveTimeScale = 1.0f;
   uint32_t activeCharacters = 0;

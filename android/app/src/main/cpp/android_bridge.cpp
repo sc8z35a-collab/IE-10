@@ -1,11 +1,15 @@
 #include "audio/NativeSynthAudio.hpp"
+#include "ep2/Ep2Engine.hpp"
+#include "ep2/PbrMeshBuilder.hpp"
 #include "story/StoryEngine.hpp"
 #include "voxel/VoxelSceneBuilder.hpp"
 #include "vulkan/VulkanRenderer.hpp"
+#include <algorithm>
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <jni.h>
 #include <memory>
 #include <mutex>
@@ -21,8 +25,10 @@ using namespace ie10;
 struct EngineApp {
   std::mutex apiMutex;
   voxel::VoxelAssetLibrary assets;
+  ep2::Ep2AssetLibrary ep2Assets;
   bool assetsBuilt = false;
   story::StoryEngine storyEngine;
+  ep2::Ep2Engine ep2Engine;
   audio::NativeSynthAudio synthAudio;
   vk::VulkanRenderer renderer;
 
@@ -33,6 +39,7 @@ struct EngineApp {
   std::atomic<bool> threadRunning{false};
   std::atomic<bool> surfaceDirty{false};
 
+  std::atomic<uint32_t> activeEpisode{2u}; // Default launch: Episode 2 (12 stages / 6 continuous battles)
   std::atomic<bool> playing{false};
   std::atomic<float> timelineSec{0.0f};
   std::atomic<float> userSpeed{1.0f};
@@ -45,12 +52,19 @@ struct EngineApp {
   std::atomic<float> currentDrs{1.0f};
   std::atomic<float> activeDebrisRatio{1.0f};
   std::atomic<uint32_t> activeVxgiEmitters{0u};
+  std::atomic<uint32_t> activeEp2Stage{0u};
+  std::atomic<uint32_t> activeEp2Battle{0u};
+  std::atomic<uint32_t> activeEp2Fractured{0u};
+  std::atomic<uint32_t> activeEp2TotalBlocks{0u};
 
   void ensureAssets() {
     if (!assetsBuilt) {
       assets = voxel::buildAllVoxelAssets();
+      ep2Assets = ep2::buildAllEp2Assets(512u);
       assetsBuilt = true;
-      LOGI("Built native voxel world: %u sculpted micro-voxels", assets.totalVoxels);
+      LOGI("Built native assets: Ep1=%u voxels | Ep2=%zu opaque tris, %u stages, %upx PBR arrays",
+           assets.totalVoxels, ep2Assets.allOpaqueIndices.size() / 3u,
+           ep2::EP2_STAGE_COUNT, ep2Assets.textureBank.baseSize);
     }
   }
 
@@ -88,22 +102,30 @@ struct EngineApp {
       if (surfaceDirty.exchange(false)) {
         if (!renderer.getTelemetry().renderWidth) {
           ensureAssets();
-          if (!renderer.initAndroid(displayWindow, assets)) {
+          if (!renderer.initAndroid(displayWindow, assets, ep2Assets)) {
             LOGE("VulkanRenderer::initAndroid failed!");
             lk.unlock();
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             continue;
           }
+          synthAudio.setEpisode(activeEpisode.load());
           synthAudio.start();
         } else {
           renderer.recreateSwapchain(displayWindow);
         }
       }
 
+      const uint32_t ep = activeEpisode.load();
+      const float epDuration = (ep == 2u) ? ep2::EP2_DURATION : story::STORY_DURATION;
+
       if (seekRequested.exchange(false)) {
-        const float target = std::clamp(seekTargetSec.load(), 0.0f, story::STORY_DURATION);
+        const float target = std::clamp(seekTargetSec.load(), 0.0f, epDuration);
         timelineSec.store(target);
-        storyEngine.resetSimulationState();
+        if (ep == 2u) {
+          ep2Engine.resetSimulationState();
+        } else {
+          storyEngine.resetSimulationState();
+        }
         synthAudio.onSeek(target);
         snapCamera.store(true);
       }
@@ -114,14 +136,28 @@ struct EngineApp {
       const float aspect = (tel.displayHeight > 0)
         ? (static_cast<float>(tel.displayWidth) / static_cast<float>(tel.displayHeight))
         : (2772.0f / 1280.0f);
+      const uint32_t rw = tel.renderWidth > 0 ? tel.renderWidth : 1386u;
+      const uint32_t rh = tel.renderHeight > 0 ? tel.renderHeight : 640u;
 
       const bool snap = snapCamera.exchange(false);
-      storyEngine.evaluateFrame(
-        assets, t, realDt * userSpd, aspect,
-        tel.renderWidth > 0 ? tel.renderWidth : 1386u,
-        tel.renderHeight > 0 ? tel.renderHeight : 640u,
-        activeDebrisRatio.load(), snap, sceneOut
-      );
+      if (ep == 2u) {
+        ep2Engine.evaluateFrame(
+          ep2Assets, t, realDt * userSpd, aspect, rw, rh,
+          activeDebrisRatio.load(), snap, sceneOut
+        );
+        activeEp2Stage.store(sceneOut.activeStageIndex);
+        activeEp2Battle.store(sceneOut.activeBattleIndex);
+        activeEp2Fractured.store(sceneOut.fracturedBlockCount);
+        activeEp2TotalBlocks.store(sceneOut.totalStageBlocks);
+        if (playing.load() && !sceneOut.ep2AudioEvents.empty()) {
+          synthAudio.triggerEp2Events(sceneOut.ep2AudioEvents);
+        }
+      } else {
+        storyEngine.evaluateFrame(
+          assets, t, realDt * userSpd, aspect, rw, rh,
+          activeDebrisRatio.load(), snap, sceneOut
+        );
+      }
       activeVxgiEmitters.store(sceneOut.vxgiEmitterCount);
 
       const bool ok = renderer.renderFrame(sceneOut);
@@ -132,8 +168,8 @@ struct EngineApp {
       if (playing.load()) {
         const float effectiveSpd = userSpd * sceneOut.effectiveTimeScale;
         t += realDt * effectiveSpd;
-        if (t >= story::STORY_DURATION) {
-          t = story::STORY_DURATION;
+        if (t >= epDuration) {
+          t = epDuration;
           playing.store(false);
           synthAudio.setPlaying(false);
         }
@@ -217,6 +253,27 @@ Java_com_ie10_voxel_NativeEngine_onSurfaceDestroyed(JNIEnv* /*env*/, jclass /*cl
 }
 
 JNIEXPORT void JNICALL
+Java_com_ie10_voxel_NativeEngine_setEpisode(JNIEnv* /*env*/, jclass /*cls*/, jint episode) {
+  auto& a = app();
+  const uint32_t ep = (episode == 1) ? 1u : 2u;
+  std::lock_guard<std::mutex> lk(a.apiMutex);
+  a.activeEpisode.store(ep);
+  a.timelineSec.store(0.0f);
+  a.storyEngine.resetSimulationState();
+  a.ep2Engine.resetSimulationState();
+  a.storyEngine.setCameraMode(story::CameraMode::Cinematic, -1);
+  a.ep2Engine.setCameraMode(story::CameraMode::Cinematic, -1);
+  a.synthAudio.setEpisode(ep);
+  a.synthAudio.onSeek(0.0f);
+  a.snapCamera.store(true);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_ie10_voxel_NativeEngine_getEpisode(JNIEnv* /*env*/, jclass /*cls*/) {
+  return static_cast<jint>(app().activeEpisode.load());
+}
+
+JNIEXPORT void JNICALL
 Java_com_ie10_voxel_NativeEngine_setPlaying(JNIEnv* /*env*/, jclass /*cls*/, jboolean playing) {
   auto& a = app();
   a.playing.store(playing == JNI_TRUE);
@@ -256,27 +313,42 @@ Java_com_ie10_voxel_NativeEngine_setMuted(JNIEnv* /*env*/, jclass /*cls*/, jbool
 JNIEXPORT void JNICALL
 Java_com_ie10_voxel_NativeEngine_setCameraMode(JNIEnv* /*env*/, jclass /*cls*/, jint mode, jint charIndex) {
   auto& a = app();
+  const int clampedMode = std::clamp(static_cast<int>(mode), 0, 2);
+  const auto camMode = static_cast<story::CameraMode>(clampedMode);
   std::lock_guard<std::mutex> lk(a.apiMutex);
-  a.storyEngine.setCameraMode(static_cast<story::CameraMode>(mode), charIndex);
+  a.storyEngine.setCameraMode(camMode, std::clamp(static_cast<int>(charIndex), -1, 9));
+  a.ep2Engine.setCameraMode(camMode, std::clamp(static_cast<int>(charIndex), -1, static_cast<int>(ep2::EP2_FIGHTER_COUNT) - 1));
   a.snapCamera.store(true);
 }
 
 JNIEXPORT void JNICALL
 Java_com_ie10_voxel_NativeEngine_onTouchDrag(JNIEnv* /*env*/, jclass /*cls*/, jfloat dxNorm, jfloat dyNorm) {
   auto& a = app();
+  const float dx = std::clamp(dxNorm, -1.0f, 1.0f);
+  const float dy = std::clamp(dyNorm, -1.0f, 1.0f);
   std::lock_guard<std::mutex> lk(a.apiMutex);
-  a.storyEngine.onTouchDrag(dxNorm, dyNorm);
+  if (a.activeEpisode.load() == 2u) {
+    a.ep2Engine.onTouchDrag(dx, dy);
+  } else {
+    a.storyEngine.onTouchDrag(dx, dy);
+  }
 }
 
 JNIEXPORT void JNICALL
 Java_com_ie10_voxel_NativeEngine_onTouchPinch(JNIEnv* /*env*/, jclass /*cls*/, jfloat scaleFactor) {
   auto& a = app();
+  const float sc = std::clamp(scaleFactor, 0.5f, 2.0f);
   std::lock_guard<std::mutex> lk(a.apiMutex);
-  a.storyEngine.onTouchPinch(scaleFactor);
+  if (a.activeEpisode.load() == 2u) {
+    a.ep2Engine.onTouchPinch(sc);
+  } else {
+    a.storyEngine.onTouchPinch(sc);
+  }
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_ie10_voxel_NativeEngine_attachRecordingSurface(JNIEnv* env, jclass /*cls*/, jobject surface, jint w, jint h) {
+  if (!surface || w <= 0 || h <= 0 || w > 4096 || h > 4096) return JNI_FALSE;
   auto& a = app();
   std::lock_guard<std::mutex> lk(a.apiMutex);
   if (a.recordingWindow) { ANativeWindow_release(a.recordingWindow); a.recordingWindow = nullptr; }
@@ -299,9 +371,10 @@ Java_com_ie10_voxel_NativeEngine_detachRecordingSurface(JNIEnv* /*env*/, jclass 
 JNIEXPORT jint JNICALL
 Java_com_ie10_voxel_NativeEngine_popAudioPcm(JNIEnv* env, jclass /*cls*/, jshortArray dst) {
   if (!dst) return 0;
-  const jsize cap = env->GetArrayLength(dst);
-  if (cap <= 0) return 0;
-  std::vector<int16_t> tmp(static_cast<size_t>(cap));
+  const jsize rawCap = env->GetArrayLength(dst);
+  if (rawCap <= 0) return 0;
+  const size_t cap = std::min<size_t>(static_cast<size_t>(rawCap), 48000u * 4u);
+  std::vector<int16_t> tmp(cap);
   const size_t n = app().synthAudio.popRecordedPcm(tmp.data(), tmp.size());
   if (n > 0) {
     env->SetShortArrayRegion(dst, 0, static_cast<jsize>(n), tmp.data());
@@ -314,19 +387,36 @@ Java_com_ie10_voxel_NativeEngine_getTelemetrySummary(JNIEnv* env, jclass /*cls*/
   auto& a = app();
   std::lock_guard<std::mutex> lk(a.apiMutex);
   const auto t = a.renderer.getTelemetry();
+  const uint32_t ep = a.activeEpisode.load();
   char buf[256];
-  std::snprintf(
-    buf, sizeof(buf),
-    "%s · VK %u.%u · %ux%u (DRS %d%%) · %.0f FPS · %uk VX · 65k DEBRIS · VXGI %u",
-    t.gpuName.empty() ? "Vulkan 1.3" : t.gpuName.c_str(),
-    t.vulkanMajor, t.vulkanMinor,
-    t.renderWidth, t.renderHeight,
-    static_cast<int>(a.currentDrs.load() * 100.0f),
-    a.currentFps.load(),
-    t.totalVoxels / 1000u,
-    a.activeVxgiEmitters.load()
-  );
+  if (ep == 2u) {
+    std::snprintf(
+      buf, sizeof(buf),
+      "EP2 · ST %02u/12 · B%u/6 · BRK %u/%u · SHAKE 0.0 · %ux%u (DRS %d%%) · %.0f FPS · PBR %u",
+      a.activeEp2Stage.load() + 1u,
+      a.activeEp2Battle.load() + 1u,
+      a.activeEp2Fractured.load(),
+      a.activeEp2TotalBlocks.load(),
+      t.renderWidth, t.renderHeight,
+      static_cast<int>(a.currentDrs.load() * 100.0f),
+      a.currentFps.load(),
+      t.ep2TextureSize
+    );
+  } else {
+    std::snprintf(
+      buf, sizeof(buf),
+      "EP1 · %s · VK %u.%u · %ux%u (DRS %d%%) · %.0f FPS · %uk VX · 65k DEBRIS · VXGI %u",
+      t.gpuName.empty() ? "Vulkan 1.3" : t.gpuName.c_str(),
+      t.vulkanMajor, t.vulkanMinor,
+      t.renderWidth, t.renderHeight,
+      static_cast<int>(a.currentDrs.load() * 100.0f),
+      a.currentFps.load(),
+      t.totalVoxels / 1000u,
+      a.activeVxgiEmitters.load()
+    );
+  }
   return env->NewStringUTF(buf);
 }
 
 } // extern "C"
+
