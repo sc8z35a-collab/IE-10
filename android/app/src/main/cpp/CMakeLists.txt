@@ -8,6 +8,9 @@ add_library(ie10_vulkan SHARED
   android_bridge.cpp
   voxel/VoxelSceneBuilder.cpp
   story/StoryEngine.cpp
+  ep2/PbrTextureBank.cpp
+  ep2/PbrMeshBuilder.cpp
+  ep2/Ep2Engine.cpp
   audio/NativeSynthAudio.cpp
   vulkan/VulkanRenderer.cpp
 )

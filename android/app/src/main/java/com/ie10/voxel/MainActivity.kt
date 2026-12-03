@@ -30,18 +30,30 @@ import kotlin.math.abs
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
 
-  private lateinit var meta: StoryMeta
+  private lateinit var metaEp2: StoryMeta
+  private lateinit var metaEp1: StoryMeta
+  private var currentEpisode = 2
+  private val meta: StoryMeta get() = if (currentEpisode == 2) metaEp2 else metaEp1
+
   private lateinit var recorder: DirectorVideoRecorder
   private lateinit var surfaceView: SurfaceView
 
   // Overlays & HUD Widgets
   private lateinit var titleOverlay: LinearLayout
+  private lateinit var titleEyebrow: TextView
+  private lateinit var titleHeading: TextView
+  private lateinit var titleSubheading: TextView
+  private lateinit var titleEp2Btn: TextView
+  private lateinit var titleEp1Btn: TextView
+  private lateinit var titleStartBtn: TextView
   private lateinit var titleGpuBadge: TextView
   private lateinit var endOverlay: LinearLayout
+  private lateinit var endSwitchEpBtn: TextView
   private lateinit var hudContainer: FrameLayout
   private lateinit var topBar: LinearLayout
   private lateinit var bottomDock: LinearLayout
 
+  private lateinit var topEpSwitchBtn: TextView
   private lateinit var actCodeBadge: TextView
   private lateinit var actTitleText: TextView
   private lateinit var timecodeText: TextView
@@ -66,6 +78,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
   private lateinit var playPauseBtn: TextView
   private lateinit var muteBtn: TextView
   private lateinit var seekBar: SeekBar
+  private lateinit var stageJumpRow: LinearLayout
+  private lateinit var camRow: LinearLayout
 
   private val speedButtons = mutableListOf<Pair<Float, TextView>>()
   private val camButtons = mutableListOf<Pair<Pair<Int, Int>, TextView>>() // (mode, charIdx) -> btn
@@ -94,7 +108,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
   private val uiTick = object : Runnable {
     override fun run() {
       updateHud()
-      uiHandler.postDelayed(this, 66L) // ~15Hz UI sync (zero impact on 120Hz Vulkan thread!)
+      uiHandler.postDelayed(this, 66L) // ~15Hz UI sync (zero impact on Vulkan render thread)
     }
   }
 
@@ -107,7 +121,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       preferredRefreshRate = 120f
     }
 
-    meta = StoryMeta.load(this)
+    metaEp2 = StoryMeta.load(this, "story_meta_ep2.json")
+    metaEp1 = StoryMeta.load(this, "story_meta.json")
+    currentEpisode = 2
+    NativeEngine.setEpisode(2)
+
     recorder = DirectorVideoRecorder(this)
     scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
       override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
@@ -216,19 +234,31 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
     ))
 
-    // Top Cinema Telemetry & Act Header Bar
+    // Top Cinema Telemetry & Stage/Act Header Bar
     topBar = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(dp(16), dp(10), dp(16), dp(10))
+      setPadding(dp(14), dp(9), dp(14), dp(9))
       background = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
         intArrayOf(0xD809090B.toInt(), 0x0009090B)
       )
     }
 
+    topEpSwitchBtn = makeChip("EP2 ⇄ EP1") {
+      val nextEp = if (currentEpisode == 2) 1 else 2
+      selectEpisode(nextEp, autoStart = startedStory)
+    }.apply {
+      background = makePanelBg(0xCC1B2434.toInt(), COLOR_CYAN, 4, 1)
+      setTextColor(COLOR_IVORY)
+      setPadding(dp(8), dp(3), dp(8), dp(3))
+    }
+    topBar.addView(topEpSwitchBtn, LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { marginEnd = dp(6) })
+
     actCodeBadge = TextView(this).apply {
-      text = "ACT I"
+      text = "ST 01"
       setTextColor(COLOR_OBSIDIAN)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
       typeface = Typeface.DEFAULT_BOLD
@@ -240,18 +270,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     actTitleText = TextView(this).apply {
       text = meta.acts.first().title
       setTextColor(COLOR_IVORY)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      setPadding(dp(10), 0, dp(10), 0)
+      setPadding(dp(8), 0, dp(8), 0)
     }
     topBar.addView(actTitleText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
     telemetryText = TextView(this).apply {
-      text = "VULKAN 1.3 · 65k DEBRIS · 3D VXGI"
+      text = "EP2 · VULKAN 1.3 · PBR 512 · SHAKE 0.0"
       setTextColor(0xCCF4F1EA.toInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f)
       typeface = Typeface.MONOSPACE
       setPadding(dp(8), dp(4), dp(8), dp(4))
       background = makePanelBg(0xAA0C0C10.toInt(), 0x33D9A74A.toInt(), 4, 1)
@@ -263,7 +293,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       setTextColor(COLOR_GOLD)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
       typeface = Typeface.MONOSPACE
-      setPadding(dp(10), 0, dp(10), 0)
+      setPadding(dp(8), 0, dp(8), 0)
     }
     topBar.addView(timecodeText)
 
@@ -277,7 +307,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP
     ))
 
-    // Center-Top Act Transition Banner
+    // Center-Top Stage / Act Transition Banner
     actBannerCard = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_HORIZONTAL
@@ -307,7 +337,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL
     ).apply { topMargin = dp(58) })
 
-    // Left-Side JoJo Character Eye-Catch Card
+    // Left-Side Fighter / Character Eye-Catch Card
     eyeCatchCard = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -365,9 +395,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     subtitleBox.addView(subtitleBody)
     root.addView(subtitleBox, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-    ).apply { bottomMargin = dp(112) })
+    ).apply { bottomMargin = dp(114) })
 
-    // Bottom Cinema Director Dock (Scrub bar + Bullet-Time + 10-Char Stand-Cam Dock)
+    // Bottom Cinema Director Dock (Scrub bar + Stage 01..12 / Act I..V + Speed + Fighter-Cam Dock)
     bottomDock = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -377,7 +407,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       )
     }
 
-    // Row 1: Play/Pause + Scrub SeekBar + Mute + Hide HUD
+    // Row 1: Play/Pause + Scrub SeekBar + Scrollable Stage/Act Jump Chips + Mute + Hide HUD
     val row1 = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -403,17 +433,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       marginStart = dp(8); marginEnd = dp(8)
     })
 
-    // Act I..V Jump Chips
-    meta.acts.forEach { act ->
-      val b = makeChip(act.code.replace("ACT ", "")) {
-        NativeEngine.seekTo(act.start + 0.2f)
-        endOverlay.visibility = View.GONE
-      }
-      actJumpButtons.add(act.index to b)
-      row1.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-        marginEnd = dp(4)
-      })
-    }
+    val stageScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+    stageJumpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    stageScroll.addView(stageJumpRow)
+    row1.addView(stageScroll, LinearLayout.LayoutParams(dp(260), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+      marginEnd = dp(4)
+    })
 
     muteBtn = makeChip("音声ON") {
       muted = !muted
@@ -428,7 +453,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     row1.addView(hideHudBtn)
     bottomDock.addView(row1)
 
-    // Row 2: Bullet-Time Speed Selector + Scrollable 10-Character Stand-Cam Dock
+    // Row 2: Speed Selector + Scrollable Fighter / Stand-Cam Dock
     val row2 = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -456,27 +481,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     val camScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-    val camRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-
-    fun addCamChip(label: String, mode: Int, charIdx: Int) {
-      val btn = makeChip(label) {
-        currentCamMode = mode
-        currentStandIdx = charIdx
-        NativeEngine.setCameraMode(mode, charIdx)
-        refreshCamChips()
-      }
-      camButtons.add((mode to charIdx) to btn)
-      camRow.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-        marginStart = dp(4)
-      })
-    }
-
-    addCamChip("シネマ", 0, -1)
-    addCamChip("フリー360°", 2, -1)
-    meta.characters.forEach { ch ->
-      addCamChip(ch.nameJa, 1, ch.index)
-    }
-
+    camRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     camScroll.addView(camRow)
     row2.addView(camScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
       marginStart = dp(8)
@@ -487,45 +492,65 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
     ))
 
-    // 3. Cinema Title Screen Overlay (visible at launch over live 3D Vulkan village!)
+    // 3. Cinema Title Screen Overlay (visible at launch over live Vulkan 1.3 3D stage)
     titleOverlay = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER
       setBackgroundColor(0x9909090B.toInt())
-      setPadding(dp(32), dp(24), dp(32), dp(24))
+      setPadding(dp(28), dp(20), dp(28), dp(20))
     }
-    titleOverlay.addView(TextView(this).apply {
-      text = "NATIVE VULKAN 1.3 · 6-MINUTE VOXEL CINEMATIC"
+
+    // Episode Selector Toggle Row on Title Screen
+    val epRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER
+      setPadding(0, 0, 0, dp(10))
+    }
+    titleEp2Btn = makeChip("第二話：鋼鉄の断層（12ステージ・6連続戦闘）") {
+      selectEpisode(2, autoStart = false)
+    }.apply { setPadding(dp(14), dp(7), dp(14), dp(7)) }
+    titleEp1Btn = makeChip("第一話：村奥の審判（ボクセル版）") {
+      selectEpisode(1, autoStart = false)
+    }.apply { setPadding(dp(14), dp(7), dp(14), dp(7)) }
+    epRow.addView(titleEp2Btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+    epRow.addView(titleEp1Btn)
+    titleOverlay.addView(epRow)
+
+    titleEyebrow = TextView(this).apply {
       setTextColor(COLOR_GOLD)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
       typeface = Typeface.MONOSPACE
-      letterSpacing = 0.22f
-    })
-    titleOverlay.addView(TextView(this).apply {
-      text = "IE-10 村奥の審判"
+      letterSpacing = 0.20f
+    }
+    titleOverlay.addView(titleEyebrow)
+
+    titleHeading = TextView(this).apply {
       setTextColor(COLOR_IVORY)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
       typeface = Typeface.create("serif", Typeface.BOLD)
-      setPadding(0, dp(6), 0, dp(4))
-    })
-    titleOverlay.addView(TextView(this).apply {
-      text = "アソルト・メンション・西面・ぎーる乱掘・こにかん vs メメン＆四天王"
+      setPadding(0, dp(5), 0, dp(4))
+    }
+    titleOverlay.addView(titleHeading)
+
+    titleSubheading = TextView(this).apply {
       setTextColor(0xDDF4F1EA.toInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+      gravity = Gravity.CENTER
       setPadding(0, 0, 0, dp(10))
-    })
+    }
+    titleOverlay.addView(titleSubheading)
+
     titleGpuBadge = TextView(this).apply {
       text = "INITIALIZING VULKAN 1.3 ENGINE..."
       setTextColor(0xCCF4F1EA.toInt())
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
       typeface = Typeface.MONOSPACE
       setPadding(dp(12), dp(5), dp(12), dp(5))
       background = makePanelBg(0xCC111116.toInt(), 0x55D9A74A.toInt(), 4, 1)
     }
     titleOverlay.addView(titleGpuBadge)
 
-    val startBtn = TextView(this).apply {
-      text = "▶ 物語を再生（6分間・横全画面）"
+    titleStartBtn = TextView(this).apply {
       setTextColor(COLOR_OBSIDIAN)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
       typeface = Typeface.DEFAULT_BOLD
@@ -533,9 +558,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
       background = makePanelBg(COLOR_GOLD, COLOR_IVORY, 6, 1)
       setOnClickListener { startStoryPlayback() }
     }
-    titleOverlay.addView(startBtn, LinearLayout.LayoutParams(
+    titleOverlay.addView(titleStartBtn, LinearLayout.LayoutParams(
       LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-    ).apply { topMargin = dp(18) })
+    ).apply { topMargin = dp(16) })
     root.addView(titleOverlay, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
     ))
@@ -567,24 +592,128 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }.apply {
       background = makePanelBg(COLOR_GOLD, COLOR_GOLD, 6, 0)
       setTextColor(COLOR_OBSIDIAN)
-      setPadding(dp(20), dp(10), dp(20), dp(10))
+      setPadding(dp(18), dp(10), dp(18), dp(10))
     }
-    val inspectBtn = makeChip("フリーカメラで村奥を鑑賞") {
+    endSwitchEpBtn = makeChip("第一話を再生") {
+      val nextEp = if (currentEpisode == 2) 1 else 2
+      selectEpisode(nextEp, autoStart = true)
+    }.apply {
+      background = makePanelBg(0xCC1B2434.toInt(), COLOR_CYAN, 6, 1)
+      setPadding(dp(18), dp(10), dp(18), dp(10))
+    }
+    val inspectBtn = makeChip("フリー360°で鑑賞") {
       endOverlay.visibility = View.GONE
       currentCamMode = 2; currentStandIdx = -1
       NativeEngine.setCameraMode(2, -1)
       refreshCamChips()
-    }.apply { setPadding(dp(20), dp(10), dp(20), dp(10)) }
-    endBtnRow.addView(replayBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
+    }.apply { setPadding(dp(18), dp(10), dp(18), dp(10)) }
+    endBtnRow.addView(replayBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+    endBtnRow.addView(endSwitchEpBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
     endBtnRow.addView(inspectBtn)
     endOverlay.addView(endBtnRow)
     root.addView(endOverlay, FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
     ))
 
+    rebuildEpisodeDocks()
+    refreshEpisodeVisuals()
     refreshSpeedChips()
     refreshCamChips()
     return root
+  }
+
+  private fun selectEpisode(ep: Int, autoStart: Boolean) {
+    currentEpisode = if (ep == 1) 1 else 2
+    currentCamMode = 0
+    currentStandIdx = -1
+    lastShownActIdx = -1
+    endOverlay.visibility = View.GONE
+    actBannerCard.visibility = View.GONE
+    eyeCatchCard.visibility = View.GONE
+    subtitleBox.visibility = View.GONE
+
+    NativeEngine.setEpisode(currentEpisode)
+    rebuildEpisodeDocks()
+    refreshEpisodeVisuals()
+    refreshCamChips()
+
+    if (autoStart) {
+      startStoryPlayback()
+    } else {
+      NativeEngine.setPlaying(false)
+      playPauseBtn.text = "再生"
+    }
+  }
+
+  private fun rebuildEpisodeDocks() {
+    stageJumpRow.removeAllViews()
+    actJumpButtons.clear()
+    meta.acts.forEach { act ->
+      val shortLbl = act.code.replace("ACT ", "").replace("ST ", "")
+      val b = makeChip(shortLbl) {
+        NativeEngine.seekTo(act.start + 0.25f)
+        endOverlay.visibility = View.GONE
+      }.apply {
+        setPadding(dp(8), dp(4), dp(8), dp(4))
+      }
+      actJumpButtons.add(act.index to b)
+      stageJumpRow.addView(b, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+      ).apply { marginEnd = dp(4) })
+    }
+
+    camRow.removeAllViews()
+    camButtons.clear()
+    fun addCamChip(label: String, mode: Int, charIdx: Int) {
+      val btn = makeChip(label) {
+        currentCamMode = mode
+        currentStandIdx = charIdx
+        NativeEngine.setCameraMode(mode, charIdx)
+        refreshCamChips()
+      }
+      camButtons.add((mode to charIdx) to btn)
+      camRow.addView(btn, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+      ).apply { marginStart = dp(4) })
+    }
+    addCamChip("シネマ(揺れ0)", 0, -1)
+    addCamChip("フリー360°", 2, -1)
+    meta.characters.forEach { ch ->
+      addCamChip(ch.nameJa, 1, ch.index)
+    }
+  }
+
+  private fun refreshEpisodeVisuals() {
+    val isEp2 = (currentEpisode == 2)
+    titleEp2Btn.background = makePanelBg(
+      if (isEp2) COLOR_GOLD else 0xD8141418.toInt(),
+      if (isEp2) COLOR_IVORY else 0x44F4F1EA.toInt(), 5, 1
+    )
+    titleEp2Btn.setTextColor(if (isEp2) COLOR_OBSIDIAN else COLOR_IVORY)
+
+    titleEp1Btn.background = makePanelBg(
+      if (!isEp2) COLOR_GOLD else 0xD8141418.toInt(),
+      if (!isEp2) COLOR_IVORY else 0x44F4F1EA.toInt(), 5, 1
+    )
+    titleEp1Btn.setTextColor(if (!isEp2) COLOR_OBSIDIAN else COLOR_IVORY)
+
+    if (isEp2) {
+      titleEyebrow.text = "EPISODE 2 · VULKAN 1.3 PBR · 12 STAGES · 6 REAL-TIME BATTLES · ZERO SHAKE"
+      titleHeading.text = "IE-10 第二話：鋼鉄の断層"
+      titleSubheading.text = "12ステージ踏破・6連続リアルタイム非ターン戦闘・構造連鎖物理破壊・512px PBR（カメラ揺れ0.0）"
+      titleStartBtn.text = "▶ 第二話を再生（6分間・横全画面）"
+      topEpSwitchBtn.text = "EP2 ⇄ EP1"
+      endSwitchEpBtn.text = "第一話を再生"
+    } else {
+      titleEyebrow.text = "EPISODE 1 · NATIVE VULKAN 1.3 · 6-MINUTE VOXEL CINEMATIC"
+      titleHeading.text = "IE-10 第一話：村奥の審判"
+      titleSubheading.text = "アソルト・メンション・西面・ぎーる乱掘・こにかん vs メメン＆四天王"
+      titleStartBtn.text = "▶ 第一話を再生（6分間・横全画面）"
+      topEpSwitchBtn.text = "EP1 ⇄ EP2"
+      endSwitchEpBtn.text = "第二話を再生"
+    }
+    actCodeBadge.text = meta.acts.first().code
+    actTitleText.text = meta.acts.first().title
   }
 
   private fun startStoryPlayback() {
@@ -604,7 +733,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     topBar.visibility = if (visible) View.VISIBLE else View.GONE
     bottomDock.visibility = if (visible) View.VISIBLE else View.GONE
     val lp = subtitleBox.layoutParams as FrameLayout.LayoutParams
-    lp.bottomMargin = dp(if (visible) 112 else 22)
+    lp.bottomMargin = dp(if (visible) 114 else 22)
     subtitleBox.layoutParams = lp
   }
 
@@ -696,6 +825,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
   }
 
+  private fun refreshActJumpChips(activeIdx: Int) {
+    actJumpButtons.forEach { (idx, btn) ->
+      val active = (idx == activeIdx)
+      btn.background = makePanelBg(
+        if (active) COLOR_GOLD else 0xD8141418.toInt(),
+        if (active) COLOR_IVORY else 0x44F4F1EA.toInt(),
+        4, 1
+      )
+      btn.setTextColor(if (active) COLOR_OBSIDIAN else COLOR_IVORY)
+    }
+  }
+
   private fun updateHud() {
     val summary = NativeEngine.getTelemetrySummary()
     titleGpuBadge.text = summary
@@ -710,17 +851,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     if (recorder.isRecording) refreshRecButton()
 
-    // Active Act & Transition Banner
+    // Active Stage / Act & Transition Banner
     val act = meta.activeAct(t)
     actCodeBadge.text = act.code
     actTitleText.text = act.title
     if (act.index != lastShownActIdx) {
       lastShownActIdx = act.index
+      refreshActJumpChips(act.index)
       actBannerCode.text = act.code
       actBannerTitle.text = act.title
       actBannerSub.text = act.subtitle
       actBannerCard.visibility = View.VISIBLE
-      actBannerHideAtMs = System.currentTimeMillis() + 3600L
+      actBannerHideAtMs = System.currentTimeMillis() + 3400L
     } else if (actBannerCard.visibility == View.VISIBLE && System.currentTimeMillis() > actBannerHideAtMs) {
       actBannerCard.visibility = View.GONE
     }
@@ -730,7 +872,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     if (ec != null) {
       eyeCatchFaction.text = ec.factionLabel
       eyeCatchName.text = "${ec.nameJa}  (${ec.nameEn})"
-      eyeCatchStand.text = "STAND: ${ec.standNameJa} / ${ec.standNameEn}"
+      eyeCatchStand.text = if (currentEpisode == 2) {
+        "STYLE: ${ec.standNameJa} / ${ec.standNameEn}"
+      } else {
+        "STAND: ${ec.standNameJa} / ${ec.standNameEn}"
+      }
       eyeCatchAbility.text = ec.standAbilityJa
       val strokeCol = try { Color.parseColor(ec.accentHex) } catch (_: Exception) { COLOR_GOLD }
       eyeCatchCard.background = makePanelBg(0xE209090B.toInt(), strokeCol, 6, 2)
@@ -761,5 +907,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private const val COLOR_IVORY = 0xFFF4F1EA.toInt()
     private const val COLOR_GOLD = 0xFFD9A74A.toInt()
     private const val COLOR_VERMILION = 0xFFC93224.toInt()
+    private const val COLOR_CYAN = 0xFF38D8F8.toInt()
   }
 }

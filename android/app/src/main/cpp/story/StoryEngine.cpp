@@ -239,10 +239,16 @@ void StoryEngine::evaluateFrame(
 
   out.opaqueDraws.clear();
   out.translucentDraws.clear();
+  out.ep2OpaqueDraws.clear();
+  out.ep2TransDraws.clear();
   out.vfxDraws.clear();
+  out.ep2AudioEvents.clear();
   out.opaqueDraws.reserve(420);
   out.translucentDraws.reserve(80);
   out.vfxDraws.reserve(180);
+  out.episodeIndex = 1;
+  out.activeStageIndex = 0;
+  out.activeBattleIndex = 0;
   out.storyTime = t;
   out.activeCharacters = 0;
   out.activeStands = 0;
@@ -351,7 +357,7 @@ void StoryEngine::evaluateFrame(
     out.frameUbo.pointLightsCol[i] = {lanternCol, flick};
     pushVxgi({LANTERN_POS[i][0], LANTERN_POS[i][1], LANTERN_POS[i][2]}, 11.0f, lanternCol, 1.35f);
   }
-  for (int i = 4; i < 8; ++i) {
+  for (int i = 4; i < 16; ++i) {
     out.frameUbo.pointLightsPos[i] = {0, 0, 0, 1.0f};
     out.frameUbo.pointLightsCol[i] = {0, 0, 0, 0.0f};
   }
@@ -1109,6 +1115,9 @@ void StoryEngine::evaluateFrame(
   out.frameUbo.dofParams = {dofFocus, dofBokeh, NEAR_PLANE, FAR_PLANE};
   out.frameUbo.screenParams = {static_cast<float>(renderW), static_cast<float>(renderH), 0.0f, 1.08f};
   out.frameUbo.shockParams = {shockX, shockY, shockStrength, shockPhase};
+  out.frameUbo.ep2EnvParams = {0.0f, 0.0f, 0.0f, 0.0f};
+  out.cameraPosOut = camPos_;
+  out.cameraLookOut = camLook_;
 
   // Fill 32x16x32 VXGI Radiance Volume UBO
   if (env.skyRiftIntensity > 0.05f) {

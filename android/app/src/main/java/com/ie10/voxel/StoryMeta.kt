@@ -63,8 +63,8 @@ class StoryMeta(
   }
 
   companion object {
-    fun load(context: Context): StoryMeta {
-      val jsonText = context.assets.open("story_meta.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    fun load(context: Context, assetName: String = "story_meta.json"): StoryMeta {
+      val jsonText = context.assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
       val root = JSONObject(jsonText)
       val dur = root.getDouble("duration").toFloat()
 

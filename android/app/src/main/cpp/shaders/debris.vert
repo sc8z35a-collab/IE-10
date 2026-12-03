@@ -57,11 +57,14 @@ void main() {
     return;
   }
 
-  // Flatten autumn leaves into crisp leaf wafers
-  bool isLeaf = (gl_InstanceIndex % 29) == 0;
-  vec3 localScaled = inPos * vec3(sc, isLeaf ? sc * 0.22 : sc, sc);
+  // Flatten autumn leaves (Ep1) or elongate driving rain streaks (Ep2, velLife.w > 5.0)
+  bool isRainStreak = (p.velLife.w > 5.0);
+  bool isLeaf = (!isRainStreak) && ((gl_InstanceIndex % 29) == 0);
+  vec3 localScaled = isRainStreak
+    ? (inPos * vec3(sc * 0.16, sc * 15.0, sc * 0.16))
+    : (inPos * vec3(sc, isLeaf ? sc * 0.28 : sc, sc));
 
-  mat3 R = eulerXYZ(p.rotSpin.xyz);
+  mat3 R = isRainStreak ? mat3(1.0) : eulerXYZ(p.rotSpin.xyz);
   vec3 worldPos = p.posScale.xyz + R * localScaled;
   vWorldPos = worldPos;
   vNormal = normalize(R * inNormal);

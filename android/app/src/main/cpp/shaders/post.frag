@@ -20,6 +20,7 @@ layout(std140, set = 0, binding = 0) uniform FrameUBO {
   vec4 dofParams;    // x=dofFocus, y=dofBokeh, z=nearPlane, w=farPlane
   vec4 screenParams; // x=renderW, y=renderH, z=preRotateMode, w=exposure
   vec4 shockParams;  // x=shockX, y=shockY, z=shockStrength, w=shockPhase
+  vec4 ep2EnvParams; // x=wetness, y=skyMode, z=rainIntensity, w=cutFade
 } ubo;
 
 layout(set = 0, binding = 1) uniform sampler2D uHdrColor;
@@ -149,9 +150,10 @@ void main() {
   vec3 ldr = acesToneMap(hdr);
   ldr = clamp(applyHueSat(ldr, ubo.gradeParams0.x * 0.55, clamp(ubo.gradeParams0.y, 0.85, 1.30)), 0.0, 1.0);
 
-  // 6. Subtle Cinematic Vignette
+  // 6. Subtle Cinematic Vignette + Clean Stage Cut Transition (Ep2 only; 0 in Ep1)
   float vig = smoothstep(0.95, 0.38, distCenter);
   ldr *= mix(0.76, 1.0, vig);
+  ldr *= (1.0 - clamp(ubo.ep2EnvParams.w, 0.0, 1.0));
 
   // Linear -> sRGB encoding (for UNORM swapchain / headless PNG readback consistency)
   vec3 srgb = pow(max(ldr, vec3(0.0)), vec3(1.0 / 2.2));

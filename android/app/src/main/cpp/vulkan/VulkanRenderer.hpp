@@ -1,4 +1,5 @@
 #pragma once
+#include "../ep2/PbrMeshBuilder.hpp"
 #include "../story/StoryEngine.hpp"
 #include "../voxel/VoxelSceneBuilder.hpp"
 #include <cstdint>
@@ -25,6 +26,8 @@ struct RendererTelemetry {
   float drsScale = 1.0f;
   float activeDebrisRatio = 1.0f;
   uint32_t totalVoxels = 0;
+  uint32_t ep2TotalTris = 0;
+  uint32_t ep2TextureSize = 512;
   uint32_t gpuDebrisCount = 65536u;
   uint32_t validationErrors = 0;
   uint32_t validationWarnings = 0;
@@ -41,12 +44,13 @@ public:
   VulkanRenderer& operator=(const VulkanRenderer&) = delete;
 
 #ifdef __ANDROID__
-  bool initAndroid(ANativeWindow* window, const voxel::VoxelAssetLibrary& assets);
+  bool initAndroid(ANativeWindow* window, const voxel::VoxelAssetLibrary& assets, const ep2::Ep2AssetLibrary& ep2Assets);
   bool recreateSwapchain(ANativeWindow* window);
   bool attachRecordingSurface(ANativeWindow* mediaCodecWindow, uint32_t width, uint32_t height);
   void detachRecordingSurface();
 #else
-  bool initHeadless(uint32_t width, uint32_t height, bool enableValidation, const voxel::VoxelAssetLibrary& assets);
+  bool initHeadless(uint32_t width, uint32_t height, bool enableValidation,
+                    const voxel::VoxelAssetLibrary& assets, const ep2::Ep2AssetLibrary& ep2Assets);
   void setHeadlessPreRotateMode(float mode) { preRotateMode_ = mode; }
   bool readbackRgba(std::vector<uint8_t>& outRgba, uint32_t& outW, uint32_t& outH);
 #endif
@@ -70,6 +74,7 @@ private:
     VkImageView view = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
     uint32_t width = 0, height = 0, depth = 1;
+    uint32_t mipLevels = 1, arrayLayers = 1;
     VkImageLayout currentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
   };
 
@@ -79,7 +84,9 @@ private:
   };
 
   bool initCoreVulkan(bool enableValidation, bool needAndroidSurface);
-  bool createStaticAssets(const voxel::VoxelAssetLibrary& assets);
+  bool createStaticAssets(const voxel::VoxelAssetLibrary& assets, const ep2::Ep2AssetLibrary& ep2Assets);
+  bool uploadTextureArray2D(uint32_t baseSize, uint32_t mipLevels, uint32_t layerCount,
+                            VkFormat format, const std::vector<ep2::MipLevelData>& slices, ImageObj& out);
   bool createRenderTargets(uint32_t hdrW, uint32_t hdrH);
   void destroyRenderTargets();
   bool createPipelinesAndDescriptors();
@@ -111,22 +118,32 @@ private:
   VkFence inFlightFence_ = VK_NULL_HANDLE;
   VkSemaphore imgAvailSem_ = VK_NULL_HANDLE;
   VkSemaphore renderDoneSem_ = VK_NULL_HANDLE;
+  bool anisotropySupported_ = false;
+  float maxAnisotropy_ = 1.0f;
 
   // Samplers
   VkSampler linearClampSampler_ = VK_NULL_HANDLE;
   VkSampler shadowSampler_ = VK_NULL_HANDLE;
+  VkSampler pbrRepeatSampler_ = VK_NULL_HANDLE;
 
   // Static GPU Geometry & Persistent Compute SSBO
   BufferObj opaqueVbo_{}, opaqueIbo_{};
   BufferObj transVbo_{}, transIbo_{};
+  BufferObj ep2OpaqueVbo_{}, ep2OpaqueIbo_{};
+  BufferObj ep2TransVbo_{}, ep2TransIbo_{};
   BufferObj vfxVbo_{}, vfxIbo_{};
   BufferObj debrisUnitVbo_{}, debrisUnitIbo_{};
   BufferObj debrisSsbo_{};
   BufferObj frameUbo_{};
   BufferObj vxgiUbo_{};
+  BufferObj ep2DebrisUbo_{};
+
+  // Episode 2 Pre-baked High-Res Mipmapped PBR 2D Texture Arrays (12 material layers)
+  ImageObj texPbrAlbedo_{}, texPbrNormal_{}, texPbrOrm_{};
 
   // Cached mesh slice metadata
   std::vector<voxel::MeshEntry> meshTable_;
+  std::vector<ep2::PbrMeshEntry> ep2MeshTable_;
   voxel::MeshSlice vfxSlices_[5]{};
   uint32_t totalVoxels_ = 0;
 
@@ -186,6 +203,7 @@ private:
   VkDescriptorSetLayout vxgiInjectDsl_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout vxgiBlurDsl_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout debrisSimDsl_ = VK_NULL_HANDLE;
+  VkDescriptorSetLayout ep2DebrisSimDsl_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout sceneDsl_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout bloomDsl_ = VK_NULL_HANDLE;
   VkDescriptorSetLayout postDsl_ = VK_NULL_HANDLE;
@@ -193,6 +211,7 @@ private:
   VkDescriptorSet vxgiInjectSet_ = VK_NULL_HANDLE;
   VkDescriptorSet vxgiBlurSet_ = VK_NULL_HANDLE;
   VkDescriptorSet debrisSimSet_ = VK_NULL_HANDLE;
+  VkDescriptorSet ep2DebrisSimSet_ = VK_NULL_HANDLE;
   VkDescriptorSet sceneSet_ = VK_NULL_HANDLE;
   VkDescriptorSet bloomSetAtoB_ = VK_NULL_HANDLE; // reads hdr, depth, bloomA -> writes bloomB
   VkDescriptorSet bloomSetBtoA_ = VK_NULL_HANDLE; // reads hdr, depth, bloomB -> writes bloomA
@@ -201,6 +220,7 @@ private:
   VkPipelineLayout vxgiInjectPl_ = VK_NULL_HANDLE;
   VkPipelineLayout vxgiBlurPl_ = VK_NULL_HANDLE;
   VkPipelineLayout debrisSimPl_ = VK_NULL_HANDLE;
+  VkPipelineLayout ep2DebrisSimPl_ = VK_NULL_HANDLE;
   VkPipelineLayout scenePl_ = VK_NULL_HANDLE;
   VkPipelineLayout bloomPl_ = VK_NULL_HANDLE;
   VkPipelineLayout postPl_ = VK_NULL_HANDLE;
@@ -208,11 +228,15 @@ private:
   VkPipeline vxgiInjectPipe_ = VK_NULL_HANDLE;
   VkPipeline vxgiBlurPipe_ = VK_NULL_HANDLE;
   VkPipeline debrisSimPipe_ = VK_NULL_HANDLE;
+  VkPipeline ep2DebrisSimPipe_ = VK_NULL_HANDLE;
   VkPipeline shadowPipe_ = VK_NULL_HANDLE;
+  VkPipeline ep2ShadowPipe_ = VK_NULL_HANDLE;
   VkPipeline skyPipe_ = VK_NULL_HANDLE;
   VkPipeline opaquePipe_ = VK_NULL_HANDLE;
+  VkPipeline ep2OpaquePipe_ = VK_NULL_HANDLE;
   VkPipeline debrisPipe_ = VK_NULL_HANDLE;
   VkPipeline transPipe_ = VK_NULL_HANDLE;
+  VkPipeline ep2TransPipe_ = VK_NULL_HANDLE;
   VkPipeline vfxPipe_ = VK_NULL_HANDLE;
   VkPipeline bloomPipe_ = VK_NULL_HANDLE;
   VkPipeline postPipe_ = VK_NULL_HANDLE;

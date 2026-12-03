@@ -1,0 +1,492 @@
+{
+  "duration": 360,
+  "acts": [
+    {
+      "index": 0,
+      "code": "ST 01",
+      "title": "STAGE 01：雨夜のネオン繁華街",
+      "subtitle": "BATTLE 1-A · vs アイアン・ハウンド（舗装破壊＆電柱連鎖崩落）",
+      "start": 0,
+      "end": 28
+    },
+    {
+      "index": 1,
+      "code": "ST 02",
+      "title": "STAGE 02：地下メトロ・ホーム連絡通路",
+      "subtitle": "BATTLE 1-B · vs アイアン・ハウンド（支柱粉砕＆天井トラス崩落）",
+      "start": 28,
+      "end": 58
+    },
+    {
+      "index": 2,
+      "code": "ST 03",
+      "title": "STAGE 03：高層ガラスビル42階ロビー",
+      "subtitle": "BATTLE 2-A · vs クローム・エッジ（カーテンウォール全破壊＆西面合流）",
+      "start": 58,
+      "end": 88
+    },
+    {
+      "index": 3,
+      "code": "ST 04",
+      "title": "STAGE 04：崩落する海上大吊橋",
+      "subtitle": "BATTLE 2-B · vs クローム・エッジ（主塔ケーブル切断＆橋桁崩壊）",
+      "start": 88,
+      "end": 118
+    },
+    {
+      "index": 4,
+      "code": "ST 05",
+      "title": "STAGE 05：重工業・溶鉱製鉄プラント",
+      "subtitle": "BATTLE 3-A · vs バルカン・フォージ（溶鉄炉爆砕＆ぎーる乱掘参戦）",
+      "start": 118,
+      "end": 148
+    },
+    {
+      "index": 5,
+      "code": "ST 06",
+      "title": "STAGE 06：巨大重力ダム放水路",
+      "subtitle": "BATTLE 3-B · vs バルカン・フォージ（水門橋脚崩落＆高圧水煙決戦）",
+      "start": 148,
+      "end": 178
+    },
+    {
+      "index": 6,
+      "code": "ST 07",
+      "title": "STAGE 07：霧の渓谷・古社千本鳥居参道",
+      "subtitle": "BATTLE 4-A · vs ミスト・ヴェイル（朱塗鳥居ドミノ倒壊＆こにかん合流）",
+      "start": 178,
+      "end": 208
+    },
+    {
+      "index": 7,
+      "code": "ST 08",
+      "title": "STAGE 08：地底玄武岩・結晶大鍾乳洞",
+      "subtitle": "BATTLE 4-B · vs ミスト・ヴェイル（巨大結晶柱破砕＆岩盤崩落）",
+      "start": 208,
+      "end": 238
+    },
+    {
+      "index": 8,
+      "code": "ST 09",
+      "title": "STAGE 09：暴風雨の国際コンテナ埠頭",
+      "subtitle": "BATTLE 5-A · vs レヴィアタン・ゼロ（多段コンテナ雪崩＆ガントリー崩壊）",
+      "start": 238,
+      "end": 268
+    },
+    {
+      "index": 9,
+      "code": "ST 10",
+      "title": "STAGE 10：超高層タワー屋上ヘリポート",
+      "subtitle": "BATTLE 5-B · vs レヴィアタン・ゼロ（通信鉄塔倒壊＆雷雨頂上決戦）",
+      "start": 268,
+      "end": 298
+    },
+    {
+      "index": 10,
+      "code": "ST 11",
+      "title": "STAGE 11：軌道エレベーター・成層圏外殻",
+      "subtitle": "BATTLE 6-A · vs シンギュラリティ・メメンΩ（地球弧眼下の超高速連撃）",
+      "start": 298,
+      "end": 328
+    },
+    {
+      "index": 11,
+      "code": "ST 12",
+      "title": "STAGE 12：崩壊中枢コア＆軌道上の夜明け",
+      "subtitle": "BATTLE 6-B · 最終決着＆五人集結のエピローグ",
+      "start": 328,
+      "end": 360
+    }
+  ],
+  "subtitles": [
+    {
+      "start": 1,
+      "end": 7,
+      "speaker": "ナレーション",
+      "text": "村奥の決戦から三日後——破壊因子「メメンΩ」の残滓が、首都圏十二の要衝へ同時転移した。"
+    },
+    {
+      "start": 8,
+      "end": 14,
+      "speaker": "アソルト",
+      "text": "雨夜の繁華街に第一機『アイアン・ハウンド』を確認！　一秒も待つな、同時突撃で押し切る！"
+    },
+    {
+      "start": 15,
+      "end": 21,
+      "speaker": "メンション",
+      "text": "重装パイルバンカーの初動を読んだ！　アソルトが正面で受け流せ、俺が側面の荷重柱ごと斬り崩す！"
+    },
+    {
+      "start": 22,
+      "end": 27,
+      "speaker": "アイアン・ハウンド",
+      "text": "——構造破壊シークエンス開始。舗装ごと地下連絡線へ叩き落とす！"
+    },
+    {
+      "start": 29,
+      "end": 36,
+      "speaker": "アソルト",
+      "text": "地下メトロへ叩き落とされたか……上等だ！　支柱が折れる前に連打で装甲を剥がす！"
+    },
+    {
+      "start": 37,
+      "end": 44,
+      "speaker": "メンション",
+      "text": "天井トラスが連鎖崩落するぞ！　前腕パリィで衝撃を逸らして、カウンターでホーム外周へ弾き飛ばせ！"
+    },
+    {
+      "start": 45,
+      "end": 53,
+      "speaker": "アソルト",
+      "text": "オラァッ！　ゼロ距離の膝蹴りから上段廻し蹴り——鉄塊ごと撃破だ！"
+    },
+    {
+      "start": 59,
+      "end": 66,
+      "speaker": "クローム・エッジ",
+      "text": "第二戦域・高層42階ロビーへようこそ。鏡面空間刃の前では、防壁もガラスも紙同然だ。"
+    },
+    {
+      "start": 67,
+      "end": 74,
+      "speaker": "西面",
+      "text": "待たせたな、アソルト、メンション！　ガラス壁を破って合流する——『ウエスト・ホライゾン』抜刀！"
+    },
+    {
+      "start": 75,
+      "end": 83,
+      "speaker": "メンション",
+      "text": "カーテンウォールが一気に砕け散る！　西面が斬撃を偏向している隙に、俺たちが同時挟撃だ！"
+    },
+    {
+      "start": 89,
+      "end": 96,
+      "speaker": "アソルト",
+      "text": "海上大吊橋へ追い詰めた！　だが雷雨の風圧と振動で橋桁が崩れ始めている！"
+    },
+    {
+      "start": 97,
+      "end": 104,
+      "speaker": "クローム・エッジ",
+      "text": "主塔の吊りケーブルごと両断してやる！　この海へ沈め！"
+    },
+    {
+      "start": 105,
+      "end": 114,
+      "speaker": "西面",
+      "text": "甘い！　刃筋は完全に読んだ——三方向の同時連撃で、鏡面装甲を根底から断つ！"
+    },
+    {
+      "start": 119,
+      "end": 126,
+      "speaker": "バルカン・フォージ",
+      "text": "溶鉄炉の炎の中で焼き尽くしてやろう！　第三戦域、重工業製鉄プラントだ！"
+    },
+    {
+      "start": 127,
+      "end": 134,
+      "speaker": "ぎーる乱掘",
+      "text": "ガハハハ！　熱い戦場なら俺の出番だぜ！　双腕超回転ドリルで溶鉱炉ごとブチ抜く！"
+    },
+    {
+      "start": 135,
+      "end": 144,
+      "speaker": "アソルト",
+      "text": "ぎーるが炉床を破砕した！　鉄骨が崩れ落ちる中、休む間もなく近接ラッシュを畳み掛ける！"
+    },
+    {
+      "start": 149,
+      "end": 156,
+      "speaker": "メンション",
+      "text": "製鉄所から巨大ダム放水路へ連続追撃！　水門橋脚の荷重が限界を超えている！"
+    },
+    {
+      "start": 157,
+      "end": 165,
+      "speaker": "ぎーる乱掘",
+      "text": "重装装甲だろうが関係ねえ！　橋脚の崩落エネルギーごと正面から叩き潰すぜ！"
+    },
+    {
+      "start": 166,
+      "end": 175,
+      "speaker": "バルカン・フォージ",
+      "text": "馬鹿な……炉心装甲が四人の同時打撃に耐えられぬだと……！"
+    },
+    {
+      "start": 179,
+      "end": 186,
+      "speaker": "ミスト・ヴェイル",
+      "text": "夕霧の千本鳥居へ誘い込んだぞ。視界を奪われた獲物など、影刃の餌食に過ぎん。"
+    },
+    {
+      "start": 187,
+      "end": 195,
+      "speaker": "こにかん",
+      "text": "ようやく五人全員が揃ったね！　『クロノ・コニカル』展開——敵の死角加速を完全に相殺する！"
+    },
+    {
+      "start": 196,
+      "end": 204,
+      "speaker": "西面",
+      "text": "鳥居がドミノのように倒壊していく！　だが霧の奥の殺気は捉えた——逃がさん！"
+    },
+    {
+      "start": 209,
+      "end": 216,
+      "speaker": "こにかん",
+      "text": "地下の玄武岩・結晶大鍾乳洞へ逃げ込んだか！　共鳴結晶柱を砕けば、相手の光学迷彩も崩れる！"
+    },
+    {
+      "start": 217,
+      "end": 225,
+      "speaker": "アソルト",
+      "text": "了解だこにかん！　結晶柱を踏み台に空中戦へ持ち込み、一瞬の隙に打ち抜く！"
+    },
+    {
+      "start": 226,
+      "end": 235,
+      "speaker": "ミスト・ヴェイル",
+      "text": "くっ……空間遅延と五人の連係波状攻撃、影の逃げ場が完全に塞がれた……！"
+    },
+    {
+      "start": 239,
+      "end": 246,
+      "speaker": "レヴィアタン・ゼロ",
+      "text": "軌道防衛用外骨格『レヴィアタン・ゼロ』起動。暴風のコンテナ埠頭を貴様らの墓場とする。"
+    },
+    {
+      "start": 247,
+      "end": 255,
+      "speaker": "ぎーる乱掘",
+      "text": "積み上がったコンテナが雪崩みたいに崩れてくるぞ！　全部ぶっ飛ばしながら前進だ！"
+    },
+    {
+      "start": 256,
+      "end": 265,
+      "speaker": "メンション",
+      "text": "レールガンの照準を空間転移で外した！　このまま超高層タワー屋上へ引きずり上げる！"
+    },
+    {
+      "start": 269,
+      "end": 276,
+      "speaker": "アソルト",
+      "text": "雷雨の超高層屋上ヘリポート——通信鉄塔が折れようと、俺たちの足は止まらない！"
+    },
+    {
+      "start": 277,
+      "end": 285,
+      "speaker": "レヴィアタン・ゼロ",
+      "text": "出力最大！　高圧プラズマ翼で屋上デッキごと吹き飛ばす！"
+    },
+    {
+      "start": 286,
+      "end": 295,
+      "speaker": "西面",
+      "text": "五人の呼吸は完全に一致した——一撃ごとに装甲を砕き、軌道エレベーターへの道を拓く！"
+    },
+    {
+      "start": 299,
+      "end": 307,
+      "speaker": "シンギュラリティ・メメンΩ",
+      "text": "成層圏の果てまで辿り着いたか。ならば地球の弧を眼下に、四腕の特異点破壊を味わうがいい。"
+    },
+    {
+      "start": 308,
+      "end": 316,
+      "speaker": "アソルト",
+      "text": "青い地球がすぐ下だ……！　ターン制の探り合いなんて要らない、一秒の隙間もない全力の殴り合いだ！"
+    },
+    {
+      "start": 317,
+      "end": 326,
+      "speaker": "こにかん",
+      "text": "軌道外殻の装甲パネルが崩壊していく！　中枢コアへ突入するぞ、全員最大出力だ！"
+    },
+    {
+      "start": 329,
+      "end": 337,
+      "speaker": "シンギュラリティ・メメンΩ",
+      "text": "中枢炉が砕け、重力場が崩壊する——貴様らの拳が、特異点を超えられるか！"
+    },
+    {
+      "start": 338,
+      "end": 347,
+      "speaker": "アソルト＆メンション",
+      "text": "五人の全運動エネルギーを一点へ収束——『オーバーリミット・ブレイク』！！"
+    },
+    {
+      "start": 348,
+      "end": 359,
+      "speaker": "ナレーション",
+      "text": "十二の戦場を駆け抜けた激闘は終わり、崩壊した中枢の彼方から、静かで澄み渡る軌道上の夜明けが昇った。"
+    }
+  ],
+  "eyecatches": [
+    { "start": 4,   "end": 9,   "characterId": "ironHound" },
+    { "start": 60,  "end": 65,  "characterId": "chromeEdge" },
+    { "start": 68,  "end": 73,  "characterId": "nishimen" },
+    { "start": 120, "end": 125, "characterId": "vulcanForge" },
+    { "start": 128, "end": 133, "characterId": "giiru" },
+    { "start": 180, "end": 185, "characterId": "mistVeil" },
+    { "start": 188, "end": 193, "characterId": "konikan" },
+    { "start": 240, "end": 245, "characterId": "leviathanZero" },
+    { "start": 300, "end": 306, "characterId": "memenOmega" }
+  ],
+  "characters": [
+    {
+      "index": 0,
+      "id": "assault",
+      "nameJa": "アソルト",
+      "nameEn": "ASSAULT",
+      "faction": "protagonist",
+      "factionLabel": "PROTAGONIST · 超高速近接闘士",
+      "roleTitle": "主人公・非ターン連続体術マスター",
+      "standNameJa": "クリムゾン・オーバードライブ",
+      "standNameEn": "CRIMSON OVERDRIVE",
+      "standAbilityJa": "前腕パリィ・ダッキング・連続膝蹴りから構造物を粉砕する運動エネルギー増幅体術",
+      "accentHex": "#ff3b28",
+      "glowHex": "#ff5a2a"
+    },
+    {
+      "index": 1,
+      "id": "mention",
+      "nameJa": "メンション",
+      "nameEn": "MENTION",
+      "faction": "protagonist",
+      "factionLabel": "PROTAGONIST · 空間反射ストライカー",
+      "roleTitle": "アソルトの盟友・高機動連撃使い",
+      "standNameJa": "アジュール・リゾナンス",
+      "standNameEn": "AZURE RESONANCE",
+      "standAbilityJa": "空間転移ステップで敵の死角へ回り込み、同時挟撃と高周波斬撃を叩き込む",
+      "accentHex": "#35c9ff",
+      "glowHex": "#5ae0ff"
+    },
+    {
+      "index": 2,
+      "id": "nishimen",
+      "nameJa": "西面",
+      "nameEn": "NISHIMEN",
+      "faction": "ally",
+      "factionLabel": "ALLY · 孤高の偏向剣客",
+      "roleTitle": "STAGE 03 合流・構造断層斬撃",
+      "standNameJa": "ウエスト・ホライゾン",
+      "standNameEn": "WEST HORIZON",
+      "standAbilityJa": "あらゆる重量攻撃を受け流し、建物支柱や鋼鉄ケーブルを精密両断する武神剣技",
+      "accentHex": "#2de89c",
+      "glowHex": "#4bffb8"
+    },
+    {
+      "index": 3,
+      "id": "giiru",
+      "nameJa": "ぎーる乱掘",
+      "nameEn": "GIIRU RANKUTSU",
+      "faction": "ally",
+      "factionLabel": "ALLY · 重装破砕の豪傑",
+      "roleTitle": "STAGE 05 合流・双腕超回転ドリル",
+      "standNameJa": "ディープ・ドリラー・ギール",
+      "standNameEn": "DEEP DRILLER GIIRU",
+      "standAbilityJa": "両腕の超硬ドリルで溶鉱炉・橋脚・重装甲を正面から穿つ重機近接闘士",
+      "accentHex": "#ffaa2b",
+      "glowHex": "#ffc84a"
+    },
+    {
+      "index": 4,
+      "id": "konikan",
+      "nameJa": "こにかん",
+      "nameEn": "KONIKAN",
+      "faction": "ally",
+      "factionLabel": "ALLY · 時空遅延タクティシャン",
+      "roleTitle": "STAGE 07 合流・五人完全集結",
+      "standNameJa": "クロノ・コニカル",
+      "standNameEn": "CHRONO CONICAL",
+      "standAbilityJa": "時間減速フィールドと高速連係指揮で敵の死角奇襲を完全封殺する秘術師",
+      "accentHex": "#f5cc58",
+      "glowHex": "#ffe27a"
+    },
+    {
+      "index": 5,
+      "id": "ironHound",
+      "nameJa": "アイアン・ハウンド",
+      "nameEn": "IRON HOUND",
+      "faction": "boss",
+      "factionLabel": "BATTLE 1 BOSS · ST 01–02",
+      "roleTitle": "重装パイルバンカー強襲機",
+      "standNameJa": "ブルータル・アンヴィル",
+      "standNameEn": "BRUTAL ANVIL",
+      "standAbilityJa": "油圧パイルバンカーで舗装・地下鉄支柱を粉砕し、建造物を連鎖崩落させる重闘士",
+      "accentHex": "#ff6b22",
+      "glowHex": "#ff8a3a"
+    },
+    {
+      "index": 6,
+      "id": "chromeEdge",
+      "nameJa": "クローム・エッジ",
+      "nameEn": "CHROME EDGE",
+      "faction": "boss",
+      "factionLabel": "BATTLE 2 BOSS · ST 03–04",
+      "roleTitle": "鏡面空間ブレード刺客",
+      "standNameJa": "プリズム・ラプチャー",
+      "standNameEn": "PRISM RUPTURE",
+      "standAbilityJa": "超音速抜刀で高層ビルの強化ガラスと大吊橋の主ケーブルを瞬時に両断する",
+      "accentHex": "#38f2ff",
+      "glowHex": "#70f8ff"
+    },
+    {
+      "index": 7,
+      "id": "vulcanForge",
+      "nameJa": "バルカン・フォージ",
+      "nameEn": "VULCAN FORGE",
+      "faction": "boss",
+      "factionLabel": "BATTLE 3 BOSS · ST 05–06",
+      "roleTitle": "溶鉄炉心ジャガーノート",
+      "standNameJa": "モルテン・キャタクリズム",
+      "standNameEn": "MOLTEN CATACLYSM",
+      "standAbilityJa": "超高熱ハンマーと溶鉄衝撃波で製鉄所と巨大ダム水門を灼熱破壊する巨漢",
+      "accentHex": "#ff5512",
+      "glowHex": "#ff9828"
+    },
+    {
+      "index": 8,
+      "id": "mistVeil",
+      "nameJa": "ミスト・ヴェイル",
+      "nameEn": "MIST VEIL",
+      "faction": "boss",
+      "factionLabel": "BATTLE 4 BOSS · ST 07–08",
+      "roleTitle": "霧影双刃シノビ鬼",
+      "standNameJa": "ファントム・シュラウド",
+      "standNameEn": "PHANTOM SHROUD",
+      "standAbilityJa": "渓谷の濃霧と鍾乳洞の結晶乱反射を利用し、無音の連続斬撃で戦場を斬り裂く",
+      "accentHex": "#9b4dff",
+      "glowHex": "#38ffbe"
+    },
+    {
+      "index": 9,
+      "id": "leviathanZero",
+      "nameJa": "レヴィアタン・ゼロ",
+      "nameEn": "LEVIATHAN ZERO",
+      "faction": "boss",
+      "factionLabel": "BATTLE 5 BOSS · ST 09–10",
+      "roleTitle": "軌道防衛レール外骨格司令",
+      "standNameJa": "オービタル・レール・イージス",
+      "standNameEn": "ORBITAL RAIL AEGIS",
+      "standAbilityJa": "電磁加速翼と高出力レールブレードで港湾コンテナと屋上鉄塔を薙ぎ払う指揮官",
+      "accentHex": "#ff2c42",
+      "glowHex": "#ff6070"
+    },
+    {
+      "index": 10,
+      "id": "memenOmega",
+      "nameJa": "シンギュラリティ・メメンΩ",
+      "nameEn": "SINGULARITY MEMEN OMEGA",
+      "faction": "boss",
+      "factionLabel": "FINAL BATTLE 6 BOSS · ST 11–12",
+      "roleTitle": "四腕・軌道特異点の破壊神機",
+      "standNameJa": "アポカリプス・シンギュラリティΩ",
+      "standNameEn": "APOCALYPSE SINGULARITY OMEGA",
+      "standAbilityJa": "四本の独立運動腕で同時連撃と軌道構造崩壊を引き起こす第二話最強の終末機",
+      "accentHex": "#ff3b1f",
+      "glowHex": "#ffcf4a"
+    }
+  ]
+}

@@ -294,6 +294,17 @@ bool VulkanRenderer::initCoreVulkan(bool enableValidation, bool needAndroidSurfa
   qci.queueCount = 1;
   qci.pQueuePriorities = &prio;
 
+  VkPhysicalDeviceFeatures supportedFeatures{};
+  vkGetPhysicalDeviceFeatures(physDevice_, &supportedFeatures);
+  VkPhysicalDeviceFeatures enabledFeatures{};
+  anisotropySupported_ = (supportedFeatures.samplerAnisotropy == VK_TRUE);
+  if (anisotropySupported_) {
+    enabledFeatures.samplerAnisotropy = VK_TRUE;
+    maxAnisotropy_ = std::min(8.0f, props.limits.maxSamplerAnisotropy);
+  } else {
+    maxAnisotropy_ = 1.0f;
+  }
+
   std::vector<const char*> devExts;
   if (needAndroidSurface) devExts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 
@@ -302,6 +313,7 @@ bool VulkanRenderer::initCoreVulkan(bool enableValidation, bool needAndroidSurfa
   dci.pQueueCreateInfos = &qci;
   dci.enabledExtensionCount = static_cast<uint32_t>(devExts.size());
   dci.ppEnabledExtensionNames = devExts.data();
+  dci.pEnabledFeatures = &enabledFeatures;
   VK_CHECK(vkCreateDevice(physDevice_, &dci, nullptr, &device_));
   vkGetDeviceQueue(device_, queueFamily_, 0, &queue_);
 
@@ -343,11 +355,147 @@ bool VulkanRenderer::initCoreVulkan(bool enableValidation, bool needAndroidSurfa
   shS.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
   VK_CHECK(vkCreateSampler(device_, &shS, nullptr, &shadowSampler_));
 
+  VkSamplerCreateInfo pbrS{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  pbrS.magFilter = VK_FILTER_LINEAR;
+  pbrS.minFilter = VK_FILTER_LINEAR;
+  pbrS.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  pbrS.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  pbrS.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  pbrS.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  pbrS.anisotropyEnable = anisotropySupported_ ? VK_TRUE : VK_FALSE;
+  pbrS.maxAnisotropy = maxAnisotropy_;
+  pbrS.minLod = 0.0f;
+  pbrS.maxLod = VK_LOD_CLAMP_NONE;
+  VK_CHECK(vkCreateSampler(device_, &pbrS, nullptr, &pbrRepeatSampler_));
+
   return true;
 }
 
-bool VulkanRenderer::createStaticAssets(const voxel::VoxelAssetLibrary& assets) {
+bool VulkanRenderer::uploadTextureArray2D(uint32_t baseSize, uint32_t mipLevels, uint32_t layerCount,
+                                          VkFormat format, const std::vector<ep2::MipLevelData>& slices, ImageObj& out) {
+  if (slices.size() < static_cast<size_t>(layerCount) * mipLevels) return false;
+
+  VkDeviceSize totalBytes = 0;
+  std::vector<VkBufferImageCopy> copies;
+  copies.reserve(slices.size());
+  for (uint32_t layer = 0; layer < layerCount; ++layer) {
+    for (uint32_t mip = 0; mip < mipLevels; ++mip) {
+      const auto& s = slices[static_cast<size_t>(layer) * mipLevels + mip];
+      VkBufferImageCopy reg{};
+      reg.bufferOffset = totalBytes;
+      reg.bufferRowLength = 0;
+      reg.bufferImageHeight = 0;
+      reg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1};
+      reg.imageOffset = {0, 0, 0};
+      reg.imageExtent = {std::max(1u, s.width), std::max(1u, s.height), 1};
+      copies.push_back(reg);
+      totalBytes += s.rgba.size();
+    }
+  }
+
+  BufferObj staging{};
+  if (!createBuffer(totalBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, staging)) {
+    return false;
+  }
+  uint8_t* dstPtr = static_cast<uint8_t*>(staging.mapped);
+  size_t offset = 0;
+  for (uint32_t layer = 0; layer < layerCount; ++layer) {
+    for (uint32_t mip = 0; mip < mipLevels; ++mip) {
+      const auto& s = slices[static_cast<size_t>(layer) * mipLevels + mip];
+      std::memcpy(dstPtr + offset, s.rgba.data(), s.rgba.size());
+      offset += s.rgba.size();
+    }
+  }
+
+  VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  ci.imageType = VK_IMAGE_TYPE_2D;
+  ci.format = format;
+  ci.extent = {baseSize, baseSize, 1};
+  ci.mipLevels = mipLevels;
+  ci.arrayLayers = layerCount;
+  ci.samples = VK_SAMPLE_COUNT_1_BIT;
+  ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+  ci.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+  ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  if (vkCreateImage(device_, &ci, nullptr, &out.image) != VK_SUCCESS) {
+    destroyBuffer(staging);
+    return false;
+  }
+
+  VkMemoryRequirements req{};
+  vkGetImageMemoryRequirements(device_, out.image, &req);
+  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  ai.allocationSize = req.size;
+  ai.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  if (vkAllocateMemory(device_, &ai, nullptr, &out.memory) != VK_SUCCESS ||
+      vkBindImageMemory(device_, out.image, out.memory, 0) != VK_SUCCESS) {
+    destroyBuffer(staging);
+    return false;
+  }
+
+  VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  vi.image = out.image;
+  vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+  vi.format = format;
+  vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, layerCount};
+  if (vkCreateImageView(device_, &vi, nullptr, &out.view) != VK_SUCCESS) {
+    destroyBuffer(staging);
+    return false;
+  }
+
+  VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+  bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  VK_CHECK(vkResetCommandBuffer(cmdBuf_, 0));
+  VK_CHECK(vkBeginCommandBuffer(cmdBuf_, &bi));
+
+  VkImageMemoryBarrier toDst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+  toDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  toDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  toDst.image = out.image;
+  toDst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, layerCount};
+  toDst.srcAccessMask = 0;
+  toDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  vkCmdPipelineBarrier(cmdBuf_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toDst);
+
+  vkCmdCopyBufferToImage(cmdBuf_, staging.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         static_cast<uint32_t>(copies.size()), copies.data());
+
+  VkImageMemoryBarrier toRead{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+  toRead.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  toRead.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  toRead.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  toRead.image = out.image;
+  toRead.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, layerCount};
+  toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  vkCmdPipelineBarrier(cmdBuf_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toRead);
+
+  VK_CHECK(vkEndCommandBuffer(cmdBuf_));
+  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  si.commandBufferCount = 1;
+  si.pCommandBuffers = &cmdBuf_;
+  VK_CHECK(vkQueueSubmit(queue_, 1, &si, VK_NULL_HANDLE));
+  VK_CHECK(vkQueueWaitIdle(queue_));
+  destroyBuffer(staging);
+
+  out.format = format;
+  out.width = baseSize;
+  out.height = baseSize;
+  out.depth = 1;
+  out.mipLevels = mipLevels;
+  out.arrayLayers = layerCount;
+  out.currentLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  return true;
+}
+
+bool VulkanRenderer::createStaticAssets(const voxel::VoxelAssetLibrary& assets, const ep2::Ep2AssetLibrary& ep2Assets) {
   meshTable_ = assets.meshes;
+  ep2MeshTable_ = ep2Assets.meshes;
   vfxSlices_[0] = assets.vfxBoxSlice;
   vfxSlices_[1] = assets.vfxQuadXZSlice;
   vfxSlices_[2] = assets.vfxQuadXYSlice;
@@ -355,11 +503,26 @@ bool VulkanRenderer::createStaticAssets(const voxel::VoxelAssetLibrary& assets) 
   vfxSlices_[4] = assets.vfxConeSlice;
   totalVoxels_ = assets.totalVoxels;
   telemetry_.totalVoxels = totalVoxels_;
+  telemetry_.ep2TotalTris = static_cast<uint32_t>((ep2Assets.allOpaqueIndices.size() + ep2Assets.allTransIndices.size()) / 3u);
+  telemetry_.ep2TextureSize = ep2Assets.textureBank.baseSize;
 
   if (!uploadBuffer(assets.allOpaqueVerts.data(), assets.allOpaqueVerts.size() * sizeof(voxel::VoxelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, opaqueVbo_)) return false;
   if (!uploadBuffer(assets.allOpaqueIndices.data(), assets.allOpaqueIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, opaqueIbo_)) return false;
   if (!uploadBuffer(assets.allTransVerts.data(), assets.allTransVerts.size() * sizeof(voxel::VoxelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, transVbo_)) return false;
   if (!uploadBuffer(assets.allTransIndices.data(), assets.allTransIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, transIbo_)) return false;
+
+  // Episode 2 High-Poly Smooth PBR Geometry Buffers
+  if (!uploadBuffer(ep2Assets.allOpaqueVerts.data(), ep2Assets.allOpaqueVerts.size() * sizeof(ep2::PbrVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, ep2OpaqueVbo_)) return false;
+  if (!uploadBuffer(ep2Assets.allOpaqueIndices.data(), ep2Assets.allOpaqueIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, ep2OpaqueIbo_)) return false;
+  if (!uploadBuffer(ep2Assets.allTransVerts.data(), ep2Assets.allTransVerts.size() * sizeof(ep2::PbrVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, ep2TransVbo_)) return false;
+  if (!uploadBuffer(ep2Assets.allTransIndices.data(), ep2Assets.allTransIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, ep2TransIbo_)) return false;
+
+  // Episode 2 Pre-baked 12-Layer High-Res Mipmapped PBR Texture Arrays
+  const auto& tb = ep2Assets.textureBank;
+  if (!uploadTextureArray2D(tb.baseSize, tb.mipLevels, tb.layerCount, VK_FORMAT_R8G8B8A8_SRGB,  tb.albedoSrgb,   texPbrAlbedo_)) return false;
+  if (!uploadTextureArray2D(tb.baseSize, tb.mipLevels, tb.layerCount, VK_FORMAT_R8G8B8A8_UNORM, tb.normalLinear, texPbrNormal_)) return false;
+  if (!uploadTextureArray2D(tb.baseSize, tb.mipLevels, tb.layerCount, VK_FORMAT_R8G8B8A8_UNORM, tb.ormLinear,    texPbrOrm_)) return false;
+
   if (!uploadBuffer(assets.vfxVerts.data(), assets.vfxVerts.size() * sizeof(voxel::VfxVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vfxVbo_)) return false;
   if (!uploadBuffer(assets.vfxIndices.data(), assets.vfxIndices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, vfxIbo_)) return false;
   if (!uploadBuffer(assets.debrisUnitVerts.data(), assets.debrisUnitVerts.size() * sizeof(voxel::DebrisVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, debrisUnitVbo_)) return false;
@@ -375,6 +538,8 @@ bool VulkanRenderer::createStaticAssets(const voxel::VoxelAssetLibrary& assets) 
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, frameUbo_)) return false;
   if (!createBuffer(sizeof(story::VxgiUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, vxgiUbo_)) return false;
+  if (!createBuffer(sizeof(story::Ep2DebrisUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, ep2DebrisUbo_)) return false;
 
   // Fixed 3D VXGI Radiance Volume (32 x 16 x 32 RGBA16F)
   if (!createImage(VXGI_W, VXGI_H, VXGI_D, VK_IMAGE_TYPE_3D, VK_IMAGE_VIEW_TYPE_3D, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -530,13 +695,13 @@ void VulkanRenderer::destroyRenderTargets() {
 bool VulkanRenderer::createPipelinesAndDescriptors() {
   // 1. Descriptor Pool
   VkDescriptorPoolSize poolSizes[] = {
-    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 16},
-    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
+    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 24},
+    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16},
     {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 16},
-    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 24},
+    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 40},
   };
   VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-  dpci.maxSets = 16;
+  dpci.maxSets = 24;
   dpci.poolSizeCount = 4;
   dpci.pPoolSizes = poolSizes;
   VK_CHECK(vkCreateDescriptorPool(device_, &dpci, nullptr, &descPool_));
@@ -562,10 +727,17 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}
       }, debrisSimDsl_)) return false;
   if (!makeDsl({
+        {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}
+      }, ep2DebrisSimDsl_)) return false;
+  if (!makeDsl({
         {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}
+        {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+        {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
       }, sceneDsl_)) return false;
   if (!makeDsl({
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
@@ -592,32 +764,42 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
   if (!allocSet(vxgiInjectDsl_, vxgiInjectSet_)) return false;
   if (!allocSet(vxgiBlurDsl_, vxgiBlurSet_)) return false;
   if (!allocSet(debrisSimDsl_, debrisSimSet_)) return false;
+  if (!allocSet(ep2DebrisSimDsl_, ep2DebrisSimSet_)) return false;
   if (!allocSet(sceneDsl_, sceneSet_)) return false;
   if (!allocSet(bloomDsl_, bloomSetAtoB_)) return false;
   if (!allocSet(bloomDsl_, bloomSetBtoA_)) return false;
   if (!allocSet(postDsl_, postSet_)) return false;
 
-  // Write Static Descriptor Sets (VXGI, Debris, Scene)
+  // Write Static Descriptor Sets (VXGI, Debris, Ep2 Debris, Scene + PBR 2D Texture Arrays)
   {
     VkDescriptorImageInfo vxgiRawInf{VK_NULL_HANDLE, vxgiRaw_.view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo vxgiFinInf{VK_NULL_HANDLE, vxgiFinal_.view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorBufferInfo vxgiUboInf{vxgiUbo_.buffer, 0, sizeof(story::VxgiUBO)};
     VkDescriptorBufferInfo debrisInf{debrisSsbo_.buffer, 0, debrisSsbo_.size};
+    VkDescriptorBufferInfo ep2DebUboInf{ep2DebrisUbo_.buffer, 0, sizeof(story::Ep2DebrisUBO)};
     VkDescriptorBufferInfo frameInf{frameUbo_.buffer, 0, sizeof(story::FrameUBO)};
     VkDescriptorImageInfo vxgiSampInf{linearClampSampler_, vxgiFinal_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorImageInfo shSampInf{shadowSampler_, shadowImg_.view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo pbrAlbInf{pbrRepeatSampler_, texPbrAlbedo_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo pbrNrmInf{pbrRepeatSampler_, texPbrNormal_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo pbrOrmInf{pbrRepeatSampler_, texPbrOrm_.view,    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 
-    VkWriteDescriptorSet w[9]{};
-    w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiInjectSet_, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &vxgiRawInf, nullptr, nullptr};
-    w[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiInjectSet_, 1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &vxgiUboInf, nullptr};
-    w[2] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiBlurSet_,   0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &vxgiRawInf, nullptr, nullptr};
-    w[3] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiBlurSet_,   1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &vxgiFinInf, nullptr, nullptr};
-    w[4] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, debrisSimSet_,  0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &debrisInf, nullptr};
-    w[5] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,      0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &frameInf, nullptr};
-    w[6] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,      1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &vxgiSampInf, nullptr, nullptr};
-    w[7] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,      2, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &shSampInf, nullptr, nullptr};
-    w[8] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,      3, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &debrisInf, nullptr};
-    vkUpdateDescriptorSets(device_, 9, w, 0, nullptr);
+    VkWriteDescriptorSet w[14]{};
+    w[0]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiInjectSet_,   0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &vxgiRawInf, nullptr, nullptr};
+    w[1]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiInjectSet_,   1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &vxgiUboInf, nullptr};
+    w[2]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiBlurSet_,     0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &vxgiRawInf, nullptr, nullptr};
+    w[3]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, vxgiBlurSet_,     1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &vxgiFinInf, nullptr, nullptr};
+    w[4]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, debrisSimSet_,    0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &debrisInf, nullptr};
+    w[5]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ep2DebrisSimSet_, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &debrisInf, nullptr};
+    w[6]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ep2DebrisSimSet_, 1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &ep2DebUboInf, nullptr};
+    w[7]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &frameInf, nullptr};
+    w[8]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &vxgiSampInf, nullptr, nullptr};
+    w[9]  = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        2, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &shSampInf, nullptr, nullptr};
+    w[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        3, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &debrisInf, nullptr};
+    w[11] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        4, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &pbrAlbInf, nullptr, nullptr};
+    w[12] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        5, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &pbrNrmInf, nullptr, nullptr};
+    w[13] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sceneSet_,        6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &pbrOrmInf, nullptr, nullptr};
+    vkUpdateDescriptorSets(device_, 14, w, 0, nullptr);
   }
   updateDynamicDescriptors();
 
@@ -635,6 +817,7 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
   if (!makePl(vxgiInjectDsl_, 0, 0, vxgiInjectPl_)) return false;
   if (!makePl(vxgiBlurDsl_, 0, 0, vxgiBlurPl_)) return false;
   if (!makePl(debrisSimDsl_, sizeof(story::DebrisPushParams), VK_SHADER_STAGE_COMPUTE_BIT, debrisSimPl_)) return false;
+  if (!makePl(ep2DebrisSimDsl_, 0, 0, ep2DebrisSimPl_)) return false;
   if (!makePl(sceneDsl_, sizeof(MeshPush), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, scenePl_)) return false;
   if (!makePl(bloomDsl_, sizeof(math::Vec4), VK_SHADER_STAGE_COMPUTE_BIT, bloomPl_)) return false;
   if (!makePl(postDsl_, sizeof(math::Vec4), VK_SHADER_STAGE_FRAGMENT_BIT, postPl_)) return false;
@@ -654,6 +837,7 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
   if (!makeCompute(shaders::SPV_VXGI_INJECT_COMP(), vxgiInjectPl_, vxgiInjectPipe_)) return false;
   if (!makeCompute(shaders::SPV_VXGI_BLUR_COMP(), vxgiBlurPl_, vxgiBlurPipe_)) return false;
   if (!makeCompute(shaders::SPV_DEBRIS_SIM_COMP(), debrisSimPl_, debrisSimPipe_)) return false;
+  if (!makeCompute(shaders::SPV_EP2_DEBRIS_SIM_COMP(), ep2DebrisSimPl_, ep2DebrisSimPipe_)) return false;
   if (!makeCompute(shaders::SPV_BLOOM_AO_COMP(), bloomPl_, bloomPipe_)) return false;
 
   // Dynamic viewport & scissor state shared across all graphics pipelines
@@ -672,7 +856,7 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
   VkPipelineMultisampleStateCreateInfo msCi{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
   msCi.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-  // Voxel vertex format (56 bytes)
+  // Episode 1 Voxel vertex format (56 bytes)
   VkVertexInputBindingDescription voxBind{0, sizeof(voxel::VoxelVertex), VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription voxAttrs[4] = {
     {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
@@ -684,9 +868,23 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
   voxVi.vertexBindingDescriptionCount = 1; voxVi.pVertexBindingDescriptions = &voxBind;
   voxVi.vertexAttributeDescriptionCount = 4; voxVi.pVertexAttributeDescriptions = voxAttrs;
 
-  // 1. Directional Shadow Map Pipeline (depth-only)
-  {
-    VkShaderModule vs = createShaderModule(shaders::SPV_SHADOW_VERT());
+  // Episode 2 High-Poly Smooth PBR vertex format (80 bytes)
+  VkVertexInputBindingDescription pbrBind{0, sizeof(ep2::PbrVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+  VkVertexInputAttributeDescription pbrAttrs[6] = {
+    {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+    {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12},
+    {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 24},
+    {3, 0, VK_FORMAT_R32G32_SFLOAT, 40},
+    {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 48},
+    {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 64},
+  };
+  VkPipelineVertexInputStateCreateInfo pbrVi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+  pbrVi.vertexBindingDescriptionCount = 1; pbrVi.pVertexBindingDescriptions = &pbrBind;
+  pbrVi.vertexAttributeDescriptionCount = 6; pbrVi.pVertexAttributeDescriptions = pbrAttrs;
+
+  // 1. Directional Shadow Map Pipelines (Ep1 Voxel + Ep2 High-Poly PBR, depth-only)
+  auto makeShadowPipe = [&](std::span<const uint32_t> spv, const VkPipelineVertexInputStateCreateInfo& vi, VkPipeline& out) -> bool {
+    VkShaderModule vs = createShaderModule(spv);
     VkPipelineShaderStageCreateInfo st{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.polygonMode = VK_POLYGON_MODE_FILL;
@@ -704,14 +902,17 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
 
     VkGraphicsPipelineCreateInfo pci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     pci.stageCount = 1; pci.pStages = &st;
-    pci.pVertexInputState = &voxVi; pci.pInputAssemblyState = &iaCi;
+    pci.pVertexInputState = &vi; pci.pInputAssemblyState = &iaCi;
     pci.pViewportState = &vpCi; pci.pRasterizationState = &rs;
     pci.pMultisampleState = &msCi; pci.pDepthStencilState = &ds;
     pci.pDynamicState = &dynCi; pci.layout = scenePl_; pci.renderPass = shadowPass_;
-    VkResult r = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pci, nullptr, &shadowPipe_);
+    VkResult r = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pci, nullptr, &out);
     vkDestroyShaderModule(device_, vs, nullptr);
     VK_CHECK(r);
-  }
+    return true;
+  };
+  if (!makeShadowPipe(shaders::SPV_SHADOW_VERT(), voxVi, shadowPipe_)) return false;
+  if (!makeShadowPipe(shaders::SPV_EP2_SHADOW_VERT(), pbrVi, ep2ShadowPipe_)) return false;
 
   // Helper for Color+Depth Graphics Pipelines
   auto makeGfx = [&](std::span<const uint32_t> vsSpv, std::span<const uint32_t> fsSpv,
@@ -775,6 +976,8 @@ bool VulkanRenderer::createPipelinesAndDescriptors() {
   if (!makeGfx(shaders::SPV_SKY_VERT(), shaders::SPV_SKY_FRAG(), emptyVi, VK_CULL_MODE_NONE, false, false, VK_COMPARE_OP_ALWAYS, 0, scenePl_, hdrPass_, skyPipe_)) return false;
   if (!makeGfx(shaders::SPV_SCENE_VERT(), shaders::SPV_SCENE_FRAG(), voxVi, VK_CULL_MODE_BACK_BIT, true, true, VK_COMPARE_OP_LESS, 0, scenePl_, hdrPass_, opaquePipe_)) return false;
   if (!makeGfx(shaders::SPV_SCENE_VERT(), shaders::SPV_SCENE_FRAG(), voxVi, VK_CULL_MODE_NONE, true, false, VK_COMPARE_OP_LESS, 1, scenePl_, hdrPass_, transPipe_)) return false;
+  if (!makeGfx(shaders::SPV_EP2_SCENE_VERT(), shaders::SPV_EP2_SCENE_FRAG(), pbrVi, VK_CULL_MODE_BACK_BIT, true, true, VK_COMPARE_OP_LESS, 0, scenePl_, hdrPass_, ep2OpaquePipe_)) return false;
+  if (!makeGfx(shaders::SPV_EP2_SCENE_VERT(), shaders::SPV_EP2_SCENE_FRAG(), pbrVi, VK_CULL_MODE_NONE, true, false, VK_COMPARE_OP_LESS, 1, scenePl_, hdrPass_, ep2TransPipe_)) return false;
 
   // Debris instanced pipeline (24 bytes vertex)
   VkVertexInputBindingDescription debBind{0, sizeof(voxel::DebrisVertex), VK_VERTEX_INPUT_RATE_VERTEX};
@@ -834,9 +1037,13 @@ void VulkanRenderer::updateDynamicDescriptors() {
 }
 
 void VulkanRenderer::recordComputeAndScenePasses(VkCommandBuffer cmd, const story::FrameSceneOutput& scene) {
+  const bool isEp2 = (scene.episodeIndex == 2u);
   // Update Frame & VXGI uniform buffers
   std::memcpy(frameUbo_.mapped, &scene.frameUbo, sizeof(story::FrameUBO));
   std::memcpy(vxgiUbo_.mapped, &scene.vxgiUbo, sizeof(story::VxgiUBO));
+  if (isEp2) {
+    std::memcpy(ep2DebrisUbo_.mapped, &scene.ep2DebrisUbo, sizeof(story::Ep2DebrisUBO));
+  }
 
   // === PASS 1: GPU COMPUTE 3D VXGI RADIANCE VOLUME (32x16x32) ===
   cmdTransitionImage(cmd, vxgiRaw_, VK_IMAGE_LAYOUT_GENERAL,
@@ -867,11 +1074,17 @@ void VulkanRenderer::recordComputeAndScenePasses(VkCommandBuffer cmd, const stor
                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                      VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
 
-  // === PASS 2: GPU COMPUTE 65,536-VOXEL DESTRUCTION DEBRIS & EMBERS ===
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, debrisSimPipe_);
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, debrisSimPl_, 0, 1, &debrisSimSet_, 0, nullptr);
-  vkCmdPushConstants(cmd, debrisSimPl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(story::DebrisPushParams), &scene.debrisPush);
-  vkCmdDispatch(cmd, DEBRIS_COUNT / 256, 1, 1);
+  // === PASS 2: GPU COMPUTE 65,536 DESTRUCTION DEBRIS, WEATHER & SPARKS ===
+  if (isEp2) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, ep2DebrisSimPipe_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, ep2DebrisSimPl_, 0, 1, &ep2DebrisSimSet_, 0, nullptr);
+    vkCmdDispatch(cmd, DEBRIS_COUNT / 256, 1, 1);
+  } else {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, debrisSimPipe_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, debrisSimPl_, 0, 1, &debrisSimSet_, 0, nullptr);
+    vkCmdPushConstants(cmd, debrisSimPl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(story::DebrisPushParams), &scene.debrisPush);
+    vkCmdDispatch(cmd, DEBRIS_COUNT / 256, 1, 1);
+  }
 
   {
     VkBufferMemoryBarrier bb{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -901,19 +1114,33 @@ void VulkanRenderer::recordComputeAndScenePasses(VkCommandBuffer cmd, const stor
     vkCmdSetViewport(cmd, 0, 1, &vp);
     vkCmdSetScissor(cmd, 0, 1, &sc);
 
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipe_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scenePl_, 0, 1, &sceneSet_, 0, nullptr);
     VkDeviceSize zeroOff = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &opaqueVbo_.buffer, &zeroOff);
-    vkCmdBindIndexBuffer(cmd, opaqueIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
 
-    for (const auto& d : scene.opaqueDraws) {
-      if (!d.castsShadow || d.meshId >= meshTable_.size()) continue;
-      const auto& sl = meshTable_[d.meshId].opaque;
-      if (sl.indexCount == 0) continue;
-      MeshPush pc{d.model, d.tintEmissive};
-      vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
-      vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+    if (isEp2) {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ep2ShadowPipe_);
+      vkCmdBindVertexBuffers(cmd, 0, 1, &ep2OpaqueVbo_.buffer, &zeroOff);
+      vkCmdBindIndexBuffer(cmd, ep2OpaqueIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
+      for (const auto& d : scene.ep2OpaqueDraws) {
+        if (!d.castsShadow || d.meshId >= ep2MeshTable_.size()) continue;
+        const auto& sl = ep2MeshTable_[d.meshId].opaque;
+        if (sl.indexCount == 0) continue;
+        MeshPush pc{d.model, d.tintEmissive};
+        vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
+        vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+      }
+    } else {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipe_);
+      vkCmdBindVertexBuffers(cmd, 0, 1, &opaqueVbo_.buffer, &zeroOff);
+      vkCmdBindIndexBuffer(cmd, opaqueIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
+      for (const auto& d : scene.opaqueDraws) {
+        if (!d.castsShadow || d.meshId >= meshTable_.size()) continue;
+        const auto& sl = meshTable_[d.meshId].opaque;
+        if (sl.indexCount == 0) continue;
+        MeshPush pc{d.model, d.tintEmissive};
+        vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
+        vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+      }
     }
     vkCmdEndRenderPass(cmd);
     shadowImg_.currentLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
@@ -942,40 +1169,70 @@ void VulkanRenderer::recordComputeAndScenePasses(VkCommandBuffer cmd, const stor
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skyPipe_);
     vkCmdDraw(cmd, 3, 1, 0, 0);
 
-    // 4b. Opaque Micro-Voxel World, 10 Characters, 10 Stands, Katakana SFX
+    // 4b. Opaque World, Characters & Destructible Structures
     VkDeviceSize zeroOff = 0;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaquePipe_);
-    vkCmdBindVertexBuffers(cmd, 0, 1, &opaqueVbo_.buffer, &zeroOff);
-    vkCmdBindIndexBuffer(cmd, opaqueIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
-    for (const auto& d : scene.opaqueDraws) {
-      if (d.meshId >= meshTable_.size()) continue;
-      const auto& sl = meshTable_[d.meshId].opaque;
-      if (sl.indexCount == 0) continue;
-      MeshPush pc{d.model, d.tintEmissive};
-      vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
-      vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+    if (isEp2) {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ep2OpaquePipe_);
+      vkCmdBindVertexBuffers(cmd, 0, 1, &ep2OpaqueVbo_.buffer, &zeroOff);
+      vkCmdBindIndexBuffer(cmd, ep2OpaqueIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
+      for (const auto& d : scene.ep2OpaqueDraws) {
+        if (d.meshId >= ep2MeshTable_.size()) continue;
+        const auto& sl = ep2MeshTable_[d.meshId].opaque;
+        if (sl.indexCount == 0) continue;
+        MeshPush pc{d.model, d.tintEmissive};
+        vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
+        vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+      }
+    } else {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaquePipe_);
+      vkCmdBindVertexBuffers(cmd, 0, 1, &opaqueVbo_.buffer, &zeroOff);
+      vkCmdBindIndexBuffer(cmd, opaqueIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
+      for (const auto& d : scene.opaqueDraws) {
+        if (d.meshId >= meshTable_.size()) continue;
+        const auto& sl = meshTable_[d.meshId].opaque;
+        if (sl.indexCount == 0) continue;
+        MeshPush pc{d.model, d.tintEmissive};
+        vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
+        vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+      }
     }
 
-    // 4c. Single-Draw 65,536-Instance GPU Compute Destruction Voxels & Embers!
+    // 4c. Single-Draw 65,536-Instance GPU Compute Destruction Debris, Sparks & Weather!
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, debrisPipe_);
     vkCmdBindVertexBuffers(cmd, 0, 1, &debrisUnitVbo_.buffer, &zeroOff);
     vkCmdBindIndexBuffer(cmd, debrisUnitIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(cmd, 36, DEBRIS_COUNT, 0, 0, 0);
 
-    // 4d. Translucent Stream, Molten Fissures & Ethereal Stand Lower Torso
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transPipe_);
-    vkCmdBindVertexBuffers(cmd, 0, 1, &transVbo_.buffer, &zeroOff);
-    vkCmdBindIndexBuffer(cmd, transIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
-    for (const auto& d : scene.translucentDraws) {
-      if (d.meshId >= meshTable_.size()) continue;
-      const auto& sl = meshTable_[d.meshId].translucent;
-      if (sl.indexCount == 0) continue;
-      MeshPush pc{d.model, d.tintEmissive};
-      vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
-      vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+    // 4d. Translucent Glass Curtain Walls, Water Cascades & Ethereal Meshes
+    if (isEp2) {
+      if (!scene.ep2TransDraws.empty()) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ep2TransPipe_);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &ep2TransVbo_.buffer, &zeroOff);
+        vkCmdBindIndexBuffer(cmd, ep2TransIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
+        for (const auto& d : scene.ep2TransDraws) {
+          if (d.meshId >= ep2MeshTable_.size()) continue;
+          const auto& sl = ep2MeshTable_[d.meshId].translucent;
+          if (sl.indexCount == 0) continue;
+          MeshPush pc{d.model, d.tintEmissive};
+          vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
+          vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+        }
+      }
+    } else {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transPipe_);
+      vkCmdBindVertexBuffers(cmd, 0, 1, &transVbo_.buffer, &zeroOff);
+      vkCmdBindIndexBuffer(cmd, transIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
+      for (const auto& d : scene.translucentDraws) {
+        if (d.meshId >= meshTable_.size()) continue;
+        const auto& sl = meshTable_[d.meshId].translucent;
+        if (sl.indexCount == 0) continue;
+        MeshPush pc{d.model, d.tintEmissive};
+        vkCmdPushConstants(cmd, scenePl_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(MeshPush), &pc);
+        vkCmdDrawIndexed(cmd, sl.indexCount, 1, sl.firstIndex, sl.vertexOffset, 0);
+      }
     }
 
-    // 4e. Additive HDR Stand VFX, Aura Seals, Beams, Trails, Feathered God-Rays
+    // 4e. Additive HDR Clash Sparks, Shockwave Rings, Kinetic Weapon Trails, God-Rays
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vfxPipe_);
     vkCmdBindVertexBuffers(cmd, 0, 1, &vfxVbo_.buffer, &zeroOff);
     vkCmdBindIndexBuffer(cmd, vfxIbo_.buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -1083,7 +1340,7 @@ RendererTelemetry VulkanRenderer::getTelemetry() const {
 
 #ifdef __ANDROID__
 
-bool VulkanRenderer::initAndroid(ANativeWindow* window, const voxel::VoxelAssetLibrary& assets) {
+bool VulkanRenderer::initAndroid(ANativeWindow* window, const voxel::VoxelAssetLibrary& assets, const ep2::Ep2AssetLibrary& ep2Assets) {
   if (!window) return false;
   if (!initCoreVulkan(false, true)) return false;
 
@@ -1133,7 +1390,7 @@ bool VulkanRenderer::initAndroid(ANativeWindow* window, const voxel::VoxelAssetL
     VK_CHECK(vkCreateRenderPass(device_, &rpci, nullptr, &presentPass_));
   }
 
-  if (!createStaticAssets(assets)) return false;
+  if (!createStaticAssets(assets, ep2Assets)) return false;
   if (!recreateSwapchain(window)) return false;
   if (!createPipelinesAndDescriptors()) return false;
   initialized_ = true;
@@ -1482,7 +1739,8 @@ bool VulkanRenderer::renderFrame(const story::FrameSceneOutput& scene) {
 
 #else // Linux Headless Lavapipe Validation & Visual QA Mode
 
-bool VulkanRenderer::initHeadless(uint32_t width, uint32_t height, bool enableValidation, const voxel::VoxelAssetLibrary& assets) {
+bool VulkanRenderer::initHeadless(uint32_t width, uint32_t height, bool enableValidation,
+                                  const voxel::VoxelAssetLibrary& assets, const ep2::Ep2AssetLibrary& ep2Assets) {
   displayW_ = width;
   displayH_ = height;
   telemetry_.displayWidth = width;
@@ -1532,7 +1790,7 @@ bool VulkanRenderer::initHeadless(uint32_t width, uint32_t height, bool enableVa
   if (!createBuffer(static_cast<VkDeviceSize>(width) * height * 4u, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, readbackBuf_)) return false;
 
-  if (!createStaticAssets(assets)) return false;
+  if (!createStaticAssets(assets, ep2Assets)) return false;
   if (!createRenderTargets(width, height)) return false;
   if (!createPipelinesAndDescriptors()) return false;
   initialized_ = true;
@@ -1594,15 +1852,16 @@ void VulkanRenderer::shutdown() {
 
   destroyRenderTargets();
   auto dp = [&](VkPipeline& p) { if (p != VK_NULL_HANDLE) { vkDestroyPipeline(device_, p, nullptr); p = VK_NULL_HANDLE; } };
-  dp(vxgiInjectPipe_); dp(vxgiBlurPipe_); dp(debrisSimPipe_);
-  dp(shadowPipe_); dp(skyPipe_); dp(opaquePipe_); dp(debrisPipe_); dp(transPipe_); dp(vfxPipe_);
+  dp(vxgiInjectPipe_); dp(vxgiBlurPipe_); dp(debrisSimPipe_); dp(ep2DebrisSimPipe_);
+  dp(shadowPipe_); dp(ep2ShadowPipe_); dp(skyPipe_); dp(opaquePipe_); dp(ep2OpaquePipe_);
+  dp(debrisPipe_); dp(transPipe_); dp(ep2TransPipe_); dp(vfxPipe_);
   dp(bloomPipe_); dp(postPipe_);
 
   auto dpl = [&](VkPipelineLayout& l) { if (l != VK_NULL_HANDLE) { vkDestroyPipelineLayout(device_, l, nullptr); l = VK_NULL_HANDLE; } };
-  dpl(vxgiInjectPl_); dpl(vxgiBlurPl_); dpl(debrisSimPl_); dpl(scenePl_); dpl(bloomPl_); dpl(postPl_);
+  dpl(vxgiInjectPl_); dpl(vxgiBlurPl_); dpl(debrisSimPl_); dpl(ep2DebrisSimPl_); dpl(scenePl_); dpl(bloomPl_); dpl(postPl_);
 
   auto ddsl = [&](VkDescriptorSetLayout& l) { if (l != VK_NULL_HANDLE) { vkDestroyDescriptorSetLayout(device_, l, nullptr); l = VK_NULL_HANDLE; } };
-  ddsl(vxgiInjectDsl_); ddsl(vxgiBlurDsl_); ddsl(debrisSimDsl_); ddsl(sceneDsl_); ddsl(bloomDsl_); ddsl(postDsl_);
+  ddsl(vxgiInjectDsl_); ddsl(vxgiBlurDsl_); ddsl(debrisSimDsl_); ddsl(ep2DebrisSimDsl_); ddsl(sceneDsl_); ddsl(bloomDsl_); ddsl(postDsl_);
 
   if (descPool_ != VK_NULL_HANDLE) { vkDestroyDescriptorPool(device_, descPool_, nullptr); descPool_ = VK_NULL_HANDLE; }
   if (shadowFb_ != VK_NULL_HANDLE) { vkDestroyFramebuffer(device_, shadowFb_, nullptr); shadowFb_ = VK_NULL_HANDLE; }
@@ -1611,14 +1870,18 @@ void VulkanRenderer::shutdown() {
   if (presentPass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_, presentPass_, nullptr); presentPass_ = VK_NULL_HANDLE; }
 
   destroyImage(vxgiRaw_); destroyImage(vxgiFinal_); destroyImage(shadowImg_);
+  destroyImage(texPbrAlbedo_); destroyImage(texPbrNormal_); destroyImage(texPbrOrm_);
   destroyBuffer(opaqueVbo_); destroyBuffer(opaqueIbo_);
   destroyBuffer(transVbo_); destroyBuffer(transIbo_);
+  destroyBuffer(ep2OpaqueVbo_); destroyBuffer(ep2OpaqueIbo_);
+  destroyBuffer(ep2TransVbo_); destroyBuffer(ep2TransIbo_);
   destroyBuffer(vfxVbo_); destroyBuffer(vfxIbo_);
   destroyBuffer(debrisUnitVbo_); destroyBuffer(debrisUnitIbo_);
-  destroyBuffer(debrisSsbo_); destroyBuffer(frameUbo_); destroyBuffer(vxgiUbo_);
+  destroyBuffer(debrisSsbo_); destroyBuffer(frameUbo_); destroyBuffer(vxgiUbo_); destroyBuffer(ep2DebrisUbo_);
 
   if (linearClampSampler_ != VK_NULL_HANDLE) { vkDestroySampler(device_, linearClampSampler_, nullptr); linearClampSampler_ = VK_NULL_HANDLE; }
   if (shadowSampler_ != VK_NULL_HANDLE) { vkDestroySampler(device_, shadowSampler_, nullptr); shadowSampler_ = VK_NULL_HANDLE; }
+  if (pbrRepeatSampler_ != VK_NULL_HANDLE) { vkDestroySampler(device_, pbrRepeatSampler_, nullptr); pbrRepeatSampler_ = VK_NULL_HANDLE; }
   if (imgAvailSem_ != VK_NULL_HANDLE) { vkDestroySemaphore(device_, imgAvailSem_, nullptr); imgAvailSem_ = VK_NULL_HANDLE; }
   if (renderDoneSem_ != VK_NULL_HANDLE) { vkDestroySemaphore(device_, renderDoneSem_, nullptr); renderDoneSem_ = VK_NULL_HANDLE; }
 #ifdef __ANDROID__

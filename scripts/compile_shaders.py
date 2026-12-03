@@ -26,6 +26,10 @@ SHADERS = [
     ("bloom_ao.comp", "SPV_BLOOM_AO_COMP"),
     ("post.vert", "SPV_POST_VERT"),
     ("post.frag", "SPV_POST_FRAG"),
+    ("ep2_shadow.vert", "SPV_EP2_SHADOW_VERT"),
+    ("ep2_scene.vert", "SPV_EP2_SCENE_VERT"),
+    ("ep2_scene.frag", "SPV_EP2_SCENE_FRAG"),
+    ("ep2_debris_sim.comp", "SPV_EP2_DEBRIS_SIM_COMP"),
 ]
 
 
